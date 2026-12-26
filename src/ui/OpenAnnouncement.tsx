@@ -38,11 +38,7 @@ export function OpenAnnouncement(props: OpenAnnouncementProps): ReactElement {
   const [failure, setFailure] = useState<"missing" | "failed">();
 
   const load = useCallback(async () => {
-    const open = (found: Announcement | null) => {
-      const opened = new Draft(api, id, found);
-      onOpened(opened);
-      setDraft(opened);
-    };
+    const open = (found: Announcement | null) => setDraft(new Draft(api, id, found));
     setFailure(undefined);
     try {
       const found = await api.find(id);
@@ -61,7 +57,7 @@ export function OpenAnnouncement(props: OpenAnnouncementProps): ReactElement {
         setFailure("missing");
       }
     }
-  }, [api, can.write, id, isNew, onOpened]);
+  }, [api, can.write, id, isNew]);
 
   const opened = useRef(false);
   useEffect(() => {
@@ -76,9 +72,16 @@ export function OpenAnnouncement(props: OpenAnnouncementProps): ReactElement {
   }, [draft, load]);
 
   // Leaving stores what was typed.
-  const close = useRef(() => {});
-  close.current = () => draft !== undefined && onClosed(draft);
-  useEffect(() => () => close.current(), []);
+  const [opening, closing] = [useRef(onOpened), useRef(onClosed)];
+  opening.current = onOpened;
+  closing.current = onClosed;
+  useEffect(() => {
+    if (draft !== undefined) {
+      opening.current(draft);
+      return () => closing.current(draft);
+    }
+    return undefined;
+  }, [draft, opening, closing]);
 
   if (failure === "missing") {
     return (

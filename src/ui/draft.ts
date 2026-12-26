@@ -19,6 +19,16 @@ export interface DraftState {
   readonly newer: Announcement | null;
 }
 
+/**
+ * What came of doing something with an announcement:
+ *
+ * - `done`: it happened, or had already happened.
+ * - `gone`: it happened, and the announcement went with it.
+ * - `changed`: someone else had changed the announcement. It did not happen, and theirs is shown now.
+ * - `waiting`: it did not happen. Something typed is not stored, or has to be chosen about first.
+ */
+export type Outcome = "done" | "gone" | "changed" | "waiting";
+
 /** The words someone opening an announcement continues from. */
 export function wordsOf(announcement: Announcement | null): AnnouncementContent {
   return announcement?.work?.draft ?? announcement?.published ?? EMPTY_CONTENT;
@@ -39,6 +49,9 @@ export class Draft {
   readonly #listeners = new Set<() => void>();
   #state: DraftState;
   #running: Promise<void> | undefined;
+  #acting: Promise<void> | undefined;
+  /** Its announcement was discarded, so there is nothing left to save to. */
+  #gone = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
   /** Sent to the server without hearing back, so it may have been stored all the same. */
   #unconfirmed: AnnouncementContent | undefined;
@@ -59,7 +72,7 @@ export class Draft {
   /** Whether everything typed is stored. */
   get settled(): boolean {
     const { newer, saving } = this.#state;
-    return saving === "saved" && newer === null && !this.#unsaved;
+    return this.#gone || (saving === "saved" && newer === null && !this.#unsaved);
   }
 
   edit(change: Partial<AnnouncementContent>): void {
@@ -73,6 +86,9 @@ export class Draft {
   /** Saves now what is not saved yet. Whether everything is stored afterwards. */
   async flush(): Promise<boolean> {
     this.#saveAfter(undefined);
+    while (this.#acting !== undefined) {
+      await this.#acting;
+    }
     this.#running ??= this.#save().finally(() => {
       this.#running = undefined;
     });
@@ -80,8 +96,64 @@ export class Draft {
     return this.settled;
   }
 
+  /**
+   * Does something with the announcement as it stands, once everything typed is stored. Until it is
+   * answered nothing is saved, so the two never get in each other's way: what is typed meanwhile is
+   * saved on top of the answer, or waits for a choice when someone else's words came in between.
+   */
+  async act(
+    action: (now: Announcement) => Promise<Announcement | null | undefined>,
+  ): Promise<Outcome> {
+    const stored = await this.flush();
+    const { latest } = this.#state;
+    if (!stored || latest === null || this.#gone) {
+      return "waiting";
+    }
+    const acting = this.#perform(action, latest).finally(() => {
+      this.#acting = undefined;
+    });
+    this.#acting = acting.then(
+      () => undefined,
+      () => undefined,
+    );
+    return acting;
+  }
+
+  async #perform(
+    action: (now: Announcement) => Promise<Announcement | null | undefined>,
+    before: Announcement,
+  ): Promise<Outcome> {
+    try {
+      const answer = await action(before);
+      if (answer === null) {
+        this.#gone = true;
+        this.#saveAfter(undefined);
+        return "gone";
+      }
+      if (answer !== undefined) {
+        this.#adopt(answer);
+      }
+      return "done";
+    } catch (error) {
+      const newer = newerAnnouncement(error);
+      if (newer === undefined) {
+        throw error;
+      }
+      const theirs = wordsOf(newer);
+      if (this.#unsaved && !sameContent(theirs, wordsOf(before))) {
+        this.#set({ newer });
+        return "waiting";
+      }
+      this.#adopt(newer);
+      // Not news when it is what this person was after: their first answer got lost on the way.
+      return newer.work?.draft === null && sameContent(theirs, wordsOf(before))
+        ? "done"
+        : "changed";
+    }
+  }
+
   /** Takes over what the server just said, keeping anything typed since. */
-  adopt(latest: Announcement): void {
+  #adopt(latest: Announcement): void {
     const typed = this.#unsaved;
     this.#set({ latest, ...(typed ? {} : { content: wordsOf(latest) }) });
     if (typed) {
@@ -91,12 +163,14 @@ export class Draft {
 
   /** Looks for a newer version, for someone coming back to an editor that was left open. */
   async refresh(): Promise<void> {
-    if (!this.settled || this.#state.latest === null) {
+    const { latest } = this.#state;
+    if (!this.settled || latest === null || this.#acting !== undefined) {
       return;
     }
     const found = await this.#api.find(this.id).catch(() => undefined);
-    if (found !== undefined && this.settled) {
-      this.adopt(found);
+    // Anything said since then is newer than this.
+    if (found !== undefined && this.settled && this.#state.latest === latest) {
+      this.#adopt(found);
     }
   }
 
@@ -119,7 +193,7 @@ export class Draft {
   }
 
   async #save(): Promise<void> {
-    while (this.#unsaved && this.#state.newer === null) {
+    while (this.#unsaved && this.#state.newer === null && !this.#gone) {
       const { content, latest } = this.#state;
       const version = latest?.work?.version;
       this.#set({ saving: "saving" });

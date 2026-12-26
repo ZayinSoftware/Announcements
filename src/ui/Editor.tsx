@@ -12,8 +12,8 @@ import {
   sameContent,
 } from "../shared/content.js";
 import { Slide } from "../slide/Slide.js";
-import { newerAnnouncement, newId, RequestError } from "./api.js";
-import { type Draft, type DraftState, wordsOf } from "./draft.js";
+import { newId, RequestError } from "./api.js";
+import { type Draft, type DraftState, type Outcome, wordsOf } from "./draft.js";
 import { Menu, type MenuItem } from "./Menu.js";
 import type { OpenAnnouncementProps } from "./OpenAnnouncement.js";
 import { Frame, StatusBadge, WorkBadges } from "./parts.js";
@@ -56,36 +56,27 @@ export function Editor(
     draft.edit(change);
   };
 
-  /** Does something with the announcement as it stands, once everything typed is stored. */
-  const act = async (action: (now: Announcement) => Promise<Announcement | undefined>) => {
+  const act = async (action: Parameters<Draft["act"]>[0]): Promise<Outcome | undefined> => {
     setBusy(true);
     setTrouble(undefined);
     setUndo(undefined);
     try {
-      const now = (await draft.flush()) ? draft.state().latest : null;
-      const answer = now === null ? undefined : await action(now);
-      if (answer !== undefined) {
-        draft.adopt(answer);
+      const outcome = await draft.act(action);
+      if (outcome === "done") {
         setAsked(false);
+      } else if (outcome === "changed") {
+        setTrouble("changed");
       }
+      return outcome;
     } catch (error) {
-      const found = newerAnnouncement(error);
-      if (found !== undefined) {
-        const wanted = draft.state().content;
-        draft.adopt(found);
-        // Not news when it is what this person was after: their first answer got lost on the way.
-        if (found.work?.draft !== null || !sameContent(wanted, wordsOf(found))) {
-          setTrouble("changed");
-        }
+      if (error instanceof RequestError && error.failure?.code === "ANNOUNCEMENTS_NOT_READY") {
+        // The server sees something this page does not: most likely midnight has passed.
+        setAsked(true);
+        props.onStale();
       } else {
         setTrouble("failed");
-        if (error instanceof RequestError && error.failure?.code === "ANNOUNCEMENTS_NOT_READY") {
-          // The server sees something this page does not: most likely midnight has passed.
-          setAsked(true);
-          setTrouble(undefined);
-          props.onStale();
-        }
       }
+      return undefined;
     } finally {
       setBusy(false);
     }
@@ -103,18 +94,16 @@ export function Editor(
     void act(action);
   };
 
-  const discard = () =>
-    act(async (now) => {
-      const thrownAway = draft.state().content;
-      const answer = await api.discard(id, now.work?.version ?? 0);
-      if (answer === null) {
-        props.onDiscarded({ content: thrownAway, id });
-        return undefined;
-      }
-      draft.adopt(answer);
+  const discard = async () => {
+    const thrownAway = draft.state().content;
+    const outcome = await act((now) => api.discard(id, now.work?.version ?? 0));
+    if (outcome === "gone") {
+      // With whatever was typed until the last moment.
+      props.onDiscarded({ content: draft.state().content, id });
+    } else if (outcome === "done") {
       setUndo(thrownAway);
-      return undefined;
-    });
+    }
+  };
 
   let primary: ReactNode;
   if (unpublished && can.publish) {

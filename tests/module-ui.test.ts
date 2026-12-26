@@ -67,6 +67,8 @@ interface Page {
   readonly navigation: ModuleUiNavigation;
   readonly requests: string[];
   offline: boolean;
+  /** Makes the server take its time over requests like this one, until what it returns is called. */
+  hold(request: RegExp): () => void;
   text(): string;
   button(name: string): HTMLButtonElement | undefined;
   press(name: string): void;
@@ -84,6 +86,7 @@ async function open(role: Role, path = ""): Promise<Page> {
   navigation.navigate(path);
   const requests: string[] = [];
   let answering = 0;
+  let held: { readonly request: RegExp; readonly until: Promise<void> } | undefined;
   let closed = false;
   const host: ModuleUiHostContext = {
     api: {
@@ -95,6 +98,9 @@ async function open(role: Role, path = ""): Promise<Page> {
         }
         const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
         answering += 1;
+        if (held?.request.test(`${method} ${address}`)) {
+          await held.until;
+        }
         const answer = await send(role, method, address, body).finally(() => {
           answering -= 1;
         });
@@ -132,6 +138,14 @@ async function open(role: Role, path = ""): Promise<Page> {
         throw new Error(`There is no ${name} field.`);
       }
       return found;
+    },
+    hold: (request) => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      held = { request, until: promise };
+      return () => {
+        held = undefined;
+        resolve();
+      };
     },
     navigation,
     offline: false,
@@ -256,6 +270,80 @@ describe("someone who may publish", () => {
   });
 });
 
+describe("typing while something else is still happening", () => {
+  it.each([
+    ["Publish", "just before the answer", 0],
+    // Longer than words wait before they are saved.
+    ["Publish", "long before the answer", 900],
+    ["Discard draft", "just before the answer", 0],
+  ])("asks before words typed during %s, %s, replace someone else's", async (action, _when, pause) => {
+    const id = await given("Choir practice", { published: false });
+    const page = await open("publisher", `items/${id}`);
+    await until(() => page.button("More"));
+    const release = page.hold(/\/(publish|discard)$/u);
+    if (action === "Publish") {
+      page.press(action);
+    } else {
+      page.press("More");
+      await until(() => page.button(action));
+      page.press(action);
+    }
+    await until(() => page.requests.some((request) => /\/(publish|discard)$/u.test(request)));
+    await send("writer", "PUT", `items/${id}/draft`, {
+      content: { ...EMPTY_CONTENT, message: "Room 12", title: "Choir practice" },
+      version: 1,
+    });
+    page.type("message", "Room 4");
+    await new Promise((resolve) => setTimeout(resolve, pause));
+    release();
+    await until(() => page.button("Keep mine"));
+    expect(page.field("message").value).toBe("Room 4");
+    expect((await now()).announcements).toMatchObject([
+      { published: null, work: { draft: { message: "Room 12" }, version: 2 } },
+    ]);
+    page.press("Keep mine");
+    await until(() => page.text().includes("Saved"));
+    expect((await now()).announcements).toMatchObject([{ work: { draft: { message: "Room 4" } } }]);
+  });
+
+  it("saves what was typed during a publication as changes to it", async () => {
+    const id = await given("Choir practice", { published: false });
+    const page = await open("publisher", `items/${id}`);
+    await until(() => page.button("Publish"));
+    const release = page.hold(/\/publish$/u);
+    page.press("Publish");
+    await until(() => page.requests.some((request) => /\/publish$/u.test(request)));
+    page.type("message", "Room 4");
+    release();
+    await until(() => page.text().includes("Changes not published"));
+    expect(page.text()).not.toContain("Someone else changed this");
+    expect((await now()).announcements).toMatchObject([
+      { published: { message: "" }, work: { draft: { message: "Room 4" } } },
+    ]);
+  });
+
+  it("does not bring a discarded draft back, and Undo has every last word", async () => {
+    const id = await given("Choir practice", { published: false });
+    const page = await open("publisher", `items/${id}`);
+    await until(() => page.button("More"));
+    const release = page.hold(/\/discard$/u);
+    page.press("More");
+    await until(() => page.button("Discard draft"));
+    page.press("Discard draft");
+    await until(() => page.requests.some((request) => /\/discard$/u.test(request)));
+    page.type("message", "Room 4");
+    release();
+    await until(() => page.text().includes("Draft discarded"));
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect((await now()).announcements).toEqual([]);
+    page.press("Undo");
+    await until(() => page.text().includes("Drafts 1"));
+    expect((await now()).announcements).toMatchObject([
+      { id, work: { draft: { message: "Room 4" } } },
+    ]);
+  });
+});
+
 describe("someone who may write but not publish", () => {
   it("marks a draft ready instead", async () => {
     const page = await open("writer", NEW);
@@ -339,6 +427,35 @@ describe("someone who may write but not publish", () => {
     page.back();
     await until(() => page.text().includes("Drafts 1"));
     await until(() => !page.text().includes("isn't saved yet"));
+  });
+
+  it("does not lose it the second time either", async () => {
+    const page = await open("writer", NEW);
+    await until(() => page.button("Ready to publish"));
+    page.offline = true;
+    page.type("title", "Typed on the train");
+    await until(() => page.text().includes("Not saved"));
+    page.back();
+    await until(() => page.text().includes("isn't saved yet"));
+    page.press("Open");
+    await until(() => page.button("Try again"));
+    page.offline = false;
+    page.press("Try again");
+    await until(() => page.text().includes("Saved") && !page.text().includes("Not saved"));
+
+    // Stored for now, but its editor is still open, and the train enters a tunnel.
+    page.offline = true;
+    page.type("title", "Typed in the tunnel");
+    await until(() => page.text().includes("Not saved"));
+    page.back();
+    await until(() => page.text().includes(`"Typed in the tunnel" isn't saved yet`));
+    page.press("Open");
+    await until(() => page.container.querySelector("input"));
+    expect(page.field("title").value).toBe("Typed in the tunnel");
+    page.offline = false;
+    page.back();
+    await until(async () => (await now()).announcements[0]?.work?.draft?.title.includes("tunnel"));
+    await until(() => page.text().includes("Drafts 1") && !page.text().includes("isn't saved yet"));
   });
 });
 
