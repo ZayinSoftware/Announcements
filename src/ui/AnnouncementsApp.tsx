@@ -8,11 +8,13 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type { AnnouncementList } from "../shared/announcement.js";
 import type { AnnouncementContent } from "../shared/content.js";
 import { createApi, newId } from "./api.js";
 import { Draft } from "./draft.js";
+import { Drafts } from "./drafts.js";
 import { ListScreen } from "./ListScreen.js";
 import {
   announcementPath,
@@ -69,15 +71,15 @@ function Screens({ context }: { readonly context: ModuleUiHostContext }): ReactE
   const root = useRef<HTMLDivElement>(null);
 
   // Work in progress outlives the editor it was typed in, until it is stored.
-  const [drafts] = useState(() => new Map<string, Draft>());
+  const stored = useRef(() => {});
+  const [drafts] = useState(() => new Drafts(() => stored.current()));
+  const unsaved = useSyncExternalStore(drafts.subscribe, drafts.unsaved);
   const [overview, setOverview] = useState<Overview>({ failed: false, list: undefined });
   const [discarded, setDiscarded] = useState<Discarded>();
-  // Left behind while the server could not be reached, or while someone else had changed it.
-  const [unsaved, setUnsaved] = useState<readonly Draft[]>([]);
 
   const reload = useCallback(async () => {
     // The list has to show what was typed a moment ago.
-    await Promise.all([...drafts.values()].map((draft) => draft.flush()));
+    await drafts.flush();
     try {
       const list = await api.list();
       setOverview({ failed: false, list });
@@ -85,6 +87,7 @@ function Screens({ context }: { readonly context: ModuleUiHostContext }): ReactE
       setOverview((current) => ({ ...current, failed: true }));
     }
   }, [api, drafts]);
+  stored.current = () => void reload();
 
   const atList = screen.kind === "list";
   useEffect(() => {
@@ -97,46 +100,19 @@ function Screens({ context }: { readonly context: ModuleUiHostContext }): ReactE
     const owner = root.current?.ownerDocument;
     const onChange = () => {
       if (owner?.visibilityState === "hidden") {
-        for (const draft of drafts.values()) {
-          void draft.flush();
-        }
+        void drafts.flush();
       } else {
         void reload();
-        for (const draft of drafts.values()) {
-          void draft.refresh();
-        }
+        drafts.refresh();
       }
     };
     owner?.addEventListener("visibilitychange", onChange);
     return () => owner?.removeEventListener("visibilitychange", onChange);
   }, [drafts, reload]);
 
-  /** Stores what an editor leaves behind, and lets go of it once that has worked. */
-  const close = async (draft: Draft) => {
-    const uploading = draft.state().upload === "running";
-    if (await draft.finish()) {
-      drafts.delete(draft.id);
-      if (uploading) {
-        // The list was there before the picture was.
-        void reload();
-      }
-      return;
-    }
-    const others = (all: readonly Draft[]) => all.filter((other) => other !== draft);
-    setUnsaved((all) => [...others(all), draft]);
-    const stop = draft.subscribe(() => {
-      if (draft.settled) {
-        stop();
-        drafts.delete(draft.id);
-        setUnsaved(others);
-        void reload();
-      }
-    });
-  };
-
   const write = (options?: { readonly replace: boolean }) => {
     const id = newId();
-    drafts.set(id, new Draft(api, id, null));
+    drafts.add(new Draft(api, id, null));
     navigation.navigate(newAnnouncementPath(id), options);
   };
 
@@ -174,21 +150,20 @@ function Screens({ context }: { readonly context: ModuleUiHostContext }): ReactE
         <OpenAnnouncement
           api={api}
           can={can}
-          draft={drafts.get(screen.id)}
+          draft={drafts.find(screen.id)}
           id={screen.id}
           isNew={screen.isNew}
           key={screen.id}
           list={overview.list}
           listFailed={overview.failed}
           navigation={navigation}
-          onClosed={close}
+          onClosed={(draft) => void drafts.closed(draft)}
           onDiscarded={(gone) => {
-            drafts.delete(gone.id);
             navigation.navigate(LIST_PATH);
             setDiscarded(gone);
           }}
           onDuplicated={(id) => navigation.navigate(announcementPath(id))}
-          onOpened={(draft) => drafts.set(draft.id, draft)}
+          onOpened={(draft) => drafts.opened(draft)}
           onStale={() => void reload()}
         />
       )}

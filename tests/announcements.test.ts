@@ -7,7 +7,7 @@ import type {
   PastAnnouncements,
 } from "../src/shared/announcement.js";
 import { type AnnouncementContent, EMPTY_CONTENT } from "../src/shared/content.js";
-import { createTestDatabase, interrupted, type TestDatabase } from "./support/database.js";
+import { createTestDatabase, interrupted, joined, type TestDatabase } from "./support/database.js";
 import { type Role, type Send, startModule } from "./support/module.js";
 
 /**
@@ -487,6 +487,29 @@ describe("a request that is not valid", () => {
   it("is told apart from an announcement that is not there", async () => {
     const answer = await publish(randomUUID(), 1);
     expect(answer).toMatchObject({ body: { code: "ANNOUNCEMENTS_NOT_FOUND" }, status: 404 });
+  });
+});
+
+describe("changing an announcement that is only just being created", () => {
+  it.each([
+    ["PUT", "draft", { content: content({ message: "Mine" }), version: 1 }],
+    ["POST", "ready", { ready: true }],
+    ["POST", "publish", { version: 1 }],
+    ["POST", "discard", { version: 1 }],
+    ["POST", "duplicate", { id: randomUUID() }],
+  ] as const)("finds nothing to hold, so it does nothing: %s %s", async (method, action, body) => {
+    const id = randomUUID();
+    const during = await startModule(
+      joined(database.executor, [
+        `insert into announcements_items (id, created_at, edited_at) values ('${id}', now(), now())`,
+        `insert into announcements_revisions (id, item_id, state, title, message, link)
+         values ('${randomUUID()}', '${id}', 'draft', 'Theirs', '', '')`,
+      ]),
+    );
+    expect(await during("publisher", method, `/items/${id}/${action}`, body)).toMatchObject({
+      body: { code: "ANNOUNCEMENTS_NOT_FOUND" },
+      status: 404,
+    });
   });
 });
 

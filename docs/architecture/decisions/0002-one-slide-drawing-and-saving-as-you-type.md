@@ -28,7 +28,10 @@ request at a time, and each names the version it started from (0001). It outlive
 leaving the page, or losing the connection, does not drop what was typed: it tries again until the words
 are stored, and the list says which are not.
 
-When a save is refused because the announcement changed, the person is asked only if someone else's words
+Publishing, discarding and the like take their turn with the saves. What is typed while one of them is
+under way is saved on top of its answer.
+
+When a request is refused because the announcement changed, the person is asked only if someone else's words
 would be lost. If the newer version says what they started from, or what they sent, saving goes on.
 
 ### Undo in place of "are you sure?"
