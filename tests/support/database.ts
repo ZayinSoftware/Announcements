@@ -4,6 +4,7 @@ import type {
   ModuleDatabaseParameter,
   ModuleDatabaseQuery,
   ModuleDatabaseTransaction,
+  ModuleDatabaseTransactionOptions,
   ModuleDatabaseValue,
 } from "@ekklesia/module-database";
 import { parseDrizzleMigrationJournal } from "@ekklesia/module-sdk";
@@ -114,7 +115,56 @@ function abiExecutor(postgres: PGlite): ModuleDatabaseExecutor {
   return Object.freeze({
     abiVersion,
     query,
-    transaction: async <T>(run: (transaction: ModuleDatabaseTransaction) => Promise<T> | T) =>
-      postgres.transaction(async (transaction) => run(abiTransaction(transaction))),
+    transaction: async <T>(
+      run: (transaction: ModuleDatabaseTransaction) => Promise<T> | T,
+      { isolation = "read committed", readOnly = false }: ModuleDatabaseTransactionOptions = {},
+    ) =>
+      postgres.transaction(async (transaction) => {
+        await transaction.exec(
+          `set transaction isolation level ${isolation}, ${readOnly ? "read only" : "read write"}`,
+        );
+        return run(abiTransaction(transaction));
+      }),
   });
+}
+
+/**
+ * An executor under which someone else commits a change right after the first statement of whatever
+ * runs next, the way a busy server may: between two statements that do not share a transaction, or that
+ * share one which sees every commit. A `repeatable read` transaction sees none, and here the change
+ * then waits for its end.
+ */
+export function interrupted(
+  executor: ModuleDatabaseExecutor,
+  commit: () => Promise<unknown>,
+): ModuleDatabaseExecutor {
+  let committed = false;
+  const once = async () => {
+    if (!committed) {
+      committed = true;
+      await commit();
+    }
+  };
+  // Statements sent side by side run one after the other, so the change lands between those too.
+  let previous: Promise<unknown> = Promise.resolve();
+  return {
+    abiVersion: executor.abiVersion,
+    query: ((query: ModuleDatabaseQuery) => {
+      const answer = previous.then(async () => {
+        const result = await executor.query(query);
+        await once();
+        return result;
+      });
+      previous = answer.catch(() => undefined);
+      return answer;
+    }) as ModuleDatabaseExecutor["query"],
+    transaction: async (run, options) => {
+      if (options?.isolation === undefined || options.isolation === "read committed") {
+        throw new Error("Statements that belong together would see different moments.");
+      }
+      const result = await executor.transaction(run, options);
+      await once();
+      return result;
+    },
+  };
 }
