@@ -5,7 +5,7 @@
     "types": []
   },
   "include": [
-    "src/module-styles.d.ts",
+    "src/shared/**/*.ts",
     "src/version.ts",
     "src/ui/**/*.tsx",
     "src/ui/**/*.ts",
