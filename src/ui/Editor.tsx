@@ -1,6 +1,6 @@
 import { Button, Field, InlineNotice, Panel, TextInput } from "@ekklesia/ui";
 import { type ReactElement, type ReactNode, useRef, useState, useSyncExternalStore } from "react";
-import type { Announcement } from "../shared/announcement.js";
+import type { Announcement, Picture } from "../shared/announcement.js";
 import {
   type AnnouncementContent,
   CONTENT_LIMITS,
@@ -12,10 +12,11 @@ import {
   sameContent,
 } from "../shared/content.js";
 import { Slide } from "../slide/Slide.js";
-import { newerAnnouncement, newId, RequestError } from "./api.js";
-import { type Draft, type DraftState, wordsOf } from "./draft.js";
+import { type AnnouncementsApi, newerAnnouncement, newId, RequestError } from "./api.js";
+import { type Draft, type DraftState, type Upload, wordsOf } from "./draft.js";
 import { Menu, type MenuItem } from "./Menu.js";
 import type { OpenAnnouncementProps } from "./OpenAnnouncement.js";
+import { PictureField } from "./PictureField.js";
 import { Frame, StatusBadge, WorkBadges } from "./parts.js";
 import type { ChurchDay } from "./when.js";
 
@@ -50,19 +51,30 @@ export function Editor(
   const ready = latest?.work?.ready === true;
   const problems = publishProblems(content, church.today);
 
-  const edit = (change: Partial<AnnouncementContent>) => {
+  const touch = () => {
     setTrouble(undefined);
     setUndo(undefined);
+  };
+
+  const edit = (change: Partial<AnnouncementContent>) => {
+    touch();
+    if ("pictureId" in change) {
+      draft.stopUpload();
+    }
     draft.edit(change);
   };
 
-  /** Does something with the announcement as it stands, once everything typed is stored. */
+  /** Does something with the announcement as it stands, once everything put in is stored. */
   const act = async (action: (now: Announcement) => Promise<Announcement | undefined>) => {
     setBusy(true);
     setTrouble(undefined);
     setUndo(undefined);
     try {
-      const now = (await draft.flush()) ? draft.state().latest : null;
+      const uploading = draft.state().upload === "running";
+      const stored = await draft.finish();
+      // Nobody means to publish it without the picture they just chose.
+      const missing = uploading && draft.state().upload !== "none";
+      const now = stored && !missing ? draft.state().latest : null;
       const answer = now === null ? undefined : await action(now);
       if (answer !== undefined) {
         draft.adopt(answer);
@@ -103,8 +115,9 @@ export function Editor(
     void act(action);
   };
 
-  const discard = () =>
-    act(async (now) => {
+  const discard = () => {
+    draft.stopUpload();
+    return act(async (now) => {
       const thrownAway = draft.state().content;
       const answer = await api.discard(id, now.work?.version ?? 0);
       if (answer === null) {
@@ -115,6 +128,7 @@ export function Editor(
       setUndo(thrownAway);
       return undefined;
     });
+  };
 
   let primary: ReactNode;
   if (unpublished && can.publish) {
@@ -197,7 +211,7 @@ export function Editor(
         content.title.trim() || (latest === null ? "New announcement" : "Untitled announcement")
       }
     >
-      {newer === null ? undefined : <Conflict draft={draft} newer={newer} />}
+      {newer === null ? undefined : <Conflict api={api} draft={draft} newer={newer} />}
       {trouble === undefined ? undefined : (
         <InlineNotice tone={trouble === "changed" ? "warning" : "danger"}>
           {trouble === "changed"
@@ -228,19 +242,29 @@ export function Editor(
               asked={asked}
               content={content}
               onEdit={edit}
+              onUpload={(file) => {
+                touch();
+                draft.upload(file);
+              }}
+              picture={api.picture(content.pictureId)}
               // A past announcement's own last day is over, which is no mistake.
               problems={
                 unpublished
                   ? problems
                   : problems.filter((problem) => problem !== "until-already-past")
               }
+              upload={state.upload}
             />
           </div>
         </Panel>
         <div className="announcements-preview">
           <span className="ek-field__label">On screens</span>
           <div aria-hidden="true" className="announcements-screen">
-            <Slide content={content} placeholder="Title" />
+            <Slide
+              content={content}
+              picture={api.picture(content.pictureId)?.screenUrl}
+              placeholder="Title"
+            />
           </div>
         </div>
       </div>
@@ -258,8 +282,10 @@ function SavingText(props: {
   readonly state: DraftState;
   readonly onRetry: () => void;
 }): ReactElement {
-  const { content, latest, newer, saving } = props.state;
-  const untouched = latest === null && sameContent(content, wordsOf(null));
+  const { content, latest, newer, upload } = props.state;
+  const uploading = upload === "running";
+  const saving = uploading && props.state.saving === "saved" ? "saving" : props.state.saving;
+  const untouched = latest === null && !uploading && sameContent(content, wordsOf(null));
   return (
     <span className="announcements-saving" role="status">
       {untouched || newer !== null ? undefined : saving === "saved" ? (
@@ -279,13 +305,18 @@ function SavingText(props: {
 }
 
 /** Two people wrote at the same time. Nothing is stored until this one says which words to keep. */
-function Conflict(props: { readonly draft: Draft; readonly newer: Announcement }): ReactElement {
-  const { draft, newer } = props;
+function Conflict(props: {
+  readonly api: AnnouncementsApi;
+  readonly draft: Draft;
+  readonly newer: Announcement;
+}): ReactElement {
+  const { api, draft, newer } = props;
+  const theirs = wordsOf(newer);
   return (
     <InlineNotice title="Someone else changed this while you were writing" tone="warning">
       <div className="announcements-conflict">
         <div className="announcements-screen">
-          <Slide content={wordsOf(newer)} />
+          <Slide content={theirs} picture={api.picture(theirs.pictureId)?.screenUrl} />
         </div>
         <div className="announcements-conflict__choice">
           <span>This is their version.</span>
@@ -309,7 +340,10 @@ function Fields(props: {
   readonly asked: boolean;
   readonly content: AnnouncementContent;
   readonly onEdit: (change: Partial<AnnouncementContent>) => void;
+  readonly onUpload: (file: File) => void;
+  readonly picture: Picture | undefined;
   readonly problems: readonly PublishProblem[];
+  readonly upload: Upload;
 }): ReactElement {
   const { asked, content, onEdit, problems } = props;
   const [leftLink, setLeftLink] = useState(false);
@@ -348,6 +382,13 @@ function Fields(props: {
           />
         )}
       </Field>
+      <PictureField
+        content={content}
+        onEdit={onEdit}
+        onUpload={props.onUpload}
+        picture={props.picture}
+        upload={props.upload}
+      />
       <Field label="Link" {...show("link-invalid", asked || leftLink)}>
         {(control) => (
           <TextInput

@@ -40,6 +40,22 @@ export const items = moduleTable(
 );
 
 /**
+ * A picture someone uploaded. Its files never change: another picture is another row. The row is there
+ * before the files are, so a file is never left behind that nothing here knows of.
+ */
+export const pictures = moduleTable("pictures", {
+  id: uuid("id").primaryKey(),
+  /** What the uploaded file is, which its name in storage ends with. */
+  format: text("format", { enum: ["jpg", "png", "webp"] }).notNull(),
+  /** The size of the one screens show, not of the file that was uploaded. */
+  width: integer("width").notNull(),
+  height: integer("height").notNull(),
+  /** When it was uploaded or, later, when an announcement let go of it. One that no announcement has is
+   * kept for a while after that, so changing one's mind brings it back. */
+  usedAt: instant("used_at").notNull(),
+});
+
+/**
  * What an announcement says and when it shows. At most one revision of an announcement is its draft
  * and at most one is published, which the two partial indexes hold. A draft changes as people work on
  * it. Once published, a revision's words and dates never change: a later publication replaces it.
@@ -54,6 +70,10 @@ export const revisions = moduleTable(
     state: text("state", { enum: ["draft", "published", "replaced"] }).notNull(),
     title: text("title").notNull(),
     message: text("message").notNull(),
+    pictureId: uuid("picture_id").references(() => pictures.id),
+    layout: text("layout", { enum: ["beside", "fill"] })
+      .notNull()
+      .default("beside"),
     link: text("link").notNull(),
     showFrom: date("show_from", { mode: "string" }),
     showUntil: date("show_until", { mode: "string" }),
@@ -61,6 +81,7 @@ export const revisions = moduleTable(
   },
   (table) => [
     index("announcements_revisions_item_idx").on(table.itemId),
+    index("announcements_revisions_picture_idx").on(table.pictureId),
     uniqueIndex("announcements_revisions_draft_key")
       .on(table.itemId)
       .where(sql`${table.state} = 'draft'`),
@@ -71,6 +92,7 @@ export const revisions = moduleTable(
       "announcements_revisions_state_check",
       sql`${table.state} in ('draft', 'published', 'replaced')`,
     ),
+    check("announcements_revisions_layout_check", sql`${table.layout} in ('beside', 'fill')`),
     check(
       "announcements_revisions_published_check",
       sql`(${table.state} = 'draft') = (${table.publishedAt} is null)`,

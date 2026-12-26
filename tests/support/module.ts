@@ -4,12 +4,13 @@ import type { ModuleDatabaseExecutor } from "@ekklesia/module-database";
 import {
   ANONYMOUS_PRINCIPAL,
   createModuleAuthorizationRecorder,
-  EMPTY_MODULE_STORAGE,
   type ModuleConfiguration,
   type ModuleRouteDefinitionInput,
+  type ModuleStorage,
   parseModuleManifest,
 } from "@ekklesia/module-sdk";
 import moduleRuntime from "../../src/server/index.js";
+import { createTestStorage } from "./storage.js";
 
 export type Role = "reader" | "writer" | "publisher" | "stranger";
 
@@ -25,7 +26,8 @@ export interface Answer<Body> {
   readonly body: Body;
 }
 
-/** Sends a request to the module as someone with one of its permissions. */
+/** Sends a request to the module as someone with one of its permissions. A body is sent as JSON, or as
+ * it is when it is a file's bytes. */
 export type Send = <Body>(
   role: Role,
   method: ModuleRouteDefinitionInput["method"],
@@ -78,6 +80,7 @@ export async function registeredRoutes(): Promise<
 export async function startModule(
   database: ModuleDatabaseExecutor,
   settings: Readonly<Record<string, string>> = {},
+  storage: ModuleStorage = createTestStorage(["pictures"]),
 ): Promise<Send> {
   const [manifest, routes] = await Promise.all([readManifest(), registeredRoutes()]);
   const includes = new Map(
@@ -113,12 +116,17 @@ export async function startModule(
     if (!(found.route.permission in held)) {
       return { body: undefined as never, status: 403 };
     }
-    const text = body === undefined ? undefined : JSON.stringify(body);
-    if (new TextEncoder().encode(text ?? "").length > found.route.maxBodyBytes) {
+    const bytes =
+      body === undefined
+        ? undefined
+        : body instanceof Uint8Array
+          ? new Uint8Array(body)
+          : new TextEncoder().encode(JSON.stringify(body));
+    if ((bytes?.length ?? 0) > found.route.maxBodyBytes) {
       return { body: undefined as never, status: 413 };
     }
     const response = await found.route.handler(
-      new Request(url, { method, ...(text === undefined ? {} : { body: text }) }),
+      new Request(url, { method, ...(bytes === undefined ? {} : { body: bytes }) }),
       {
         authorization: createModuleAuthorizationRecorder(held).authorization,
         config: configuration(settings),
@@ -127,7 +135,7 @@ export async function startModule(
         principal: ANONYMOUS_PRINCIPAL,
         realtime: { publish: () => undefined },
         services: { database },
-        storage: EMPTY_MODULE_STORAGE,
+        storage,
       },
     );
     return { body: (await response.json()) as never, status: response.status };

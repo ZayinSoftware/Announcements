@@ -12,14 +12,20 @@ const STEP = 0.94;
  * component, so what a person sees while writing is what a room sees.
  *
  * Everything in it is sized by the slide's own width, so it is the same picture at any size. Words that
- * would not fit get smaller until they do. The colours are the slide's, not the page's: light and dark
+ * would not fit get smaller until they do. A picture covers its part of the slide, so its edges may be cut
+ * off. The colours are the slide's, not the page's: light and dark
  * mode change nothing here.
  */
 export function Slide(props: {
-  readonly content: Pick<AnnouncementContent, "link" | "message" | "title">;
+  readonly content: Pick<AnnouncementContent, "layout" | "link" | "message" | "title">;
+  /** The address of its picture. Without one, whatever the reason, the words have the slide to
+   * themselves. */
+  readonly picture: string | undefined;
   /** Shown faintly in place of a title that is not written yet. */
   readonly placeholder?: string;
 }): ReactElement {
+  const { picture } = props;
+  const layout = picture === undefined ? "words" : props.content.layout;
   const title = props.content.title.trim();
   const message = props.content.message.trim();
   const link = parseLink(props.content.link);
@@ -55,10 +61,20 @@ export function Slide(props: {
       mounted = false;
       observer?.disconnect();
     };
-  }, [title, message, label]);
+  }, [title, message, label, layout]);
 
+  if (layout === "fill") {
+    return (
+      <div className="announcements-slide" data-layout="fill">
+        <img alt={title} className="announcements-slide__picture" src={picture} />
+      </div>
+    );
+  }
   return (
-    <div className="announcements-slide" ref={slide}>
+    <div className="announcements-slide" data-layout={layout} ref={slide}>
+      {picture === undefined ? undefined : (
+        <img alt="" className="announcements-slide__picture" src={picture} />
+      )}
       <div className="announcements-slide__words" ref={words}>
         {title !== "" ? (
           <div className="announcements-slide__title">{title}</div>

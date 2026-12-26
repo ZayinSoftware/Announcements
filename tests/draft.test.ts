@@ -14,6 +14,7 @@ function words(message: string): AnnouncementContent {
 function stored(version: number, draft: AnnouncementContent | null): Announcement {
   return {
     id: ID,
+    pictures: [],
     published: null,
     status: "draft",
     takenDownAt: null,
@@ -28,6 +29,8 @@ function refused(failure: AnnouncementFailure, status: number): RequestError {
 function changed(announcement: Announcement): RequestError {
   return refused({ announcement, code: "ANNOUNCEMENTS_CHANGED", message: "It changed." }, 409);
 }
+
+const uploaded = (id: string) => ({ id, screenUrl: "", thumbnailUrl: "", validFor: 900 });
 
 const unreachable = () => new RequestError(undefined, undefined);
 
@@ -44,7 +47,14 @@ function fakeApi() {
     return answer(content);
   });
   const find = vi.fn(async (_id: string) => stored(version, EMPTY_CONTENT));
-  return { api: { create, find, save } as unknown as AnnouncementsApi, create, find, save };
+  const upload = vi.fn(async (_file: Blob) => uploaded("one"));
+  return {
+    api: { create, find, save, upload } as unknown as AnnouncementsApi,
+    create,
+    find,
+    save,
+    upload,
+  };
 }
 
 beforeEach(() => {
@@ -220,5 +230,69 @@ describe("coming back to an editor that was left open", () => {
     await draft.refresh();
     expect(find).not.toHaveBeenCalled();
     expect(draft.state().content).toEqual(words("two"));
+  });
+});
+
+describe("a picture on its way", () => {
+  const file = new Blob(["picture"]);
+  /** An upload that is answered when the test says so. */
+  function slow() {
+    const { promise, reject, resolve } = Promise.withResolvers<ReturnType<typeof uploaded>>();
+    return { fail: reject, promise, succeed: (id: string) => resolve(uploaded(id)) };
+  }
+
+  it("does not hold up the words, and is saved once it is there", async () => {
+    const { api, create, save, upload } = fakeApi();
+    const answer = slow();
+    upload.mockReturnValueOnce(answer.promise);
+    const draft = new Draft(api, ID, null);
+    draft.upload(file);
+    draft.edit(words("Room 4"));
+    const finished = draft.finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(create.mock.calls).toEqual([[ID, words("Room 4")]]);
+    expect(draft.state().upload).toBe("running");
+    answer.succeed("one");
+    expect(await finished).toBe(true);
+    expect(draft.state().upload).toBe("none");
+    expect(save.mock.calls).toEqual([[ID, 1, { ...words("Room 4"), pictureId: "one" }]]);
+  });
+
+  it("gives way to one chosen after it, whichever arrives first", async () => {
+    const { api, upload } = fakeApi();
+    const [first, second] = [slow(), slow()];
+    upload.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const draft = new Draft(api, ID, null);
+    draft.upload(file);
+    draft.upload(file);
+    const finished = draft.finish();
+    second.succeed("two");
+    await vi.advanceTimersByTimeAsync(0);
+    first.succeed("one");
+    expect(await finished).toBe(true);
+    expect(draft.state().content.pictureId).toBe("two");
+  });
+
+  it("does not come back into an announcement that was discarded meanwhile", async () => {
+    const { api, create, upload } = fakeApi();
+    const answer = slow();
+    upload.mockReturnValueOnce(answer.promise);
+    const draft = new Draft(api, ID, null);
+    draft.upload(file);
+    draft.stopUpload();
+    answer.succeed("one");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(draft.state()).toMatchObject({ content: EMPTY_CONTENT, upload: "none" });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("that did not arrive says so, and everything else is stored", async () => {
+    const { api, upload } = fakeApi();
+    upload.mockRejectedValueOnce(unreachable());
+    const draft = new Draft(api, ID, null);
+    draft.edit(words("Room 4"));
+    draft.upload(file);
+    expect(await draft.finish()).toBe(true);
+    expect(draft.state()).toMatchObject({ content: words("Room 4"), upload: "failed" });
   });
 });

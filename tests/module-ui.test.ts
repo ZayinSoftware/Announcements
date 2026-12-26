@@ -10,9 +10,10 @@ import {
   NO_MODULE_UI_CONTRIBUTIONS,
   parseModuleUiExport,
 } from "@ekklesia/module-ui-sdk";
+import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { AnnouncementList } from "../src/shared/announcement.js";
-import { EMPTY_CONTENT } from "../src/shared/content.js";
+import { EMPTY_CONTENT, PICTURE_LIMITS } from "../src/shared/content.js";
 import { createLocalNavigation } from "../src/ui/location.js";
 import { createTestDatabase, type TestDatabase } from "./support/database.js";
 import { type Role, readManifest, type Send, startModule } from "./support/module.js";
@@ -49,7 +50,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await database.sql("truncate announcements_items cascade");
+  await database.sql("truncate announcements_items, announcements_pictures cascade");
 });
 
 afterEach(async () => {
@@ -74,6 +75,10 @@ interface Page {
   back(): void;
   field(name: string): HTMLInputElement | HTMLTextAreaElement;
   type(name: string, value: string): void;
+  /** Chooses a file for the picture. */
+  choose(file: Uint8Array): void;
+  /** What the slide shows, by the size of the copy. */
+  picture(copy: "screen" | "thumbnail"): string | undefined;
   close(): Promise<void>;
 }
 
@@ -93,7 +98,12 @@ async function open(role: Role, path = ""): Promise<Page> {
         if (page.offline || closed) {
           throw new TypeError("The network is gone.");
         }
-        const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        const body =
+          init?.body instanceof Blob
+            ? new Uint8Array(await init.body.arrayBuffer())
+            : typeof init?.body === "string"
+              ? JSON.parse(init.body)
+              : undefined;
         answering += 1;
         const answer = await send(role, method, address, body).finally(() => {
           answering -= 1;
@@ -117,6 +127,14 @@ async function open(role: Role, path = ""): Promise<Page> {
       [...container.querySelectorAll("button")].find(
         (button) => (button.getAttribute("aria-label") ?? button.textContent?.trim()) === name,
       ),
+    choose: (file) => {
+      const input = page.field("picture") as HTMLInputElement;
+      Object.defineProperty(input, "files", {
+        configurable: true,
+        value: [new File([new Uint8Array(file)], "poster")],
+      });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    },
     close: async () => {
       await unmount?.();
       // Leaving stores what was typed, and that must not reach the next test.
@@ -135,6 +153,10 @@ async function open(role: Role, path = ""): Promise<Page> {
     },
     navigation,
     offline: false,
+    picture: (copy) =>
+      container
+        .querySelector<HTMLImageElement>(".announcements-slide img")
+        ?.src.match(new RegExp(`/pictures/(.*)/${copy}\\.webp`, "u"))?.[1],
     press: (name) => {
       const button = page.button(name);
       if (button === undefined || button.disabled) {
@@ -339,6 +361,121 @@ describe("someone who may write but not publish", () => {
     page.back();
     await until(() => page.text().includes("Drafts 1"));
     await until(() => !page.text().includes("isn't saved yet"));
+  });
+});
+
+describe("a picture", () => {
+  const photo = async (colour = "#c4543a") =>
+    new Uint8Array(
+      await sharp({ create: { background: colour, channels: 3, height: 60, width: 80 } })
+        .jpeg()
+        .toBuffer(),
+    );
+  const layout = (page: Page) =>
+    page.container.querySelector<HTMLElement>(".announcements-slide")?.dataset.layout;
+  const option = (page: Page, value: string) =>
+    page.container.querySelector<HTMLInputElement>(`[name="layout"][value="${value}"]`);
+
+  it("goes beside the words, or over the whole screen", async () => {
+    const page = await open("publisher", NEW);
+    await until(() => page.button("Publish"));
+    page.type("title", "Baptism Sunday");
+    expect([layout(page), option(page, "fill")]).toEqual(["words", null]);
+    page.choose(await photo());
+    const pictureId = await until(() => page.picture("screen"));
+    expect([layout(page), option(page, "beside")?.checked]).toEqual(["beside", true]);
+    expect(page.container.querySelector(".announcements-slide")?.textContent).toBe(
+      "Baptism Sunday",
+    );
+    option(page, "fill")?.click();
+    await until(() => layout(page) === "fill");
+    expect(page.container.querySelector(".announcements-slide")?.textContent).toBe("");
+    page.press("Publish");
+    await until(() => page.text().includes("Current") && page.text().includes("Saved"));
+    expect((await now()).announcements).toMatchObject([
+      { published: { layout: "fill", pictureId, title: "Baptism Sunday" } },
+    ]);
+
+    page.back();
+    await until(() => page.picture("thumbnail") === pictureId && layout(page) === "fill");
+    const reader = await open("reader");
+    await until(() => reader.picture("thumbnail") === pictureId);
+  });
+
+  it("is waited for by whoever publishes at once", async () => {
+    const page = await open("publisher", NEW);
+    await until(() => page.button("Publish"));
+    page.type("title", "Baptism Sunday");
+    page.choose(await photo());
+    page.press("Publish");
+    await until(() => page.text().includes("Current") && page.text().includes("Saved"));
+    const pictureId = page.picture("screen");
+    expect(pictureId).toBeDefined();
+    expect((await now()).announcements).toMatchObject([{ published: { pictureId } }]);
+  });
+
+  it("that did not arrive keeps the announcement from being published without it", async () => {
+    const page = await open("publisher", NEW);
+    await until(() => page.button("Publish"));
+    page.type("title", "Baptism Sunday");
+    await until(() => page.text().includes("Saved"));
+    page.choose(new TextEncoder().encode("Not a picture."));
+    page.press("Publish");
+    await until(() => page.text().includes("Use a JPEG, PNG or WebP picture"));
+    await until(() => page.button("Publish")?.disabled === false);
+    expect((await now()).announcements).toMatchObject([{ published: null }]);
+    // Knowing that, they may still want to.
+    page.press("Publish");
+    await until(() => page.text().includes("Current"));
+  });
+
+  it("still arrives when its announcement is left while it uploads", async () => {
+    const page = await open("publisher", NEW);
+    await until(() => page.button("Publish"));
+    page.type("title", "Baptism Sunday");
+    page.choose(await photo());
+    page.back();
+    await until(() => page.text().includes("Drafts 1") && page.picture("thumbnail"));
+  });
+
+  it("can be changed, taken out, and is kept until the new one is there", async () => {
+    const page = await open("writer", NEW);
+    await until(() => page.button("Upload picture"));
+    page.type("title", "Baptism Sunday");
+    page.choose(await photo());
+    const first = await until(() => page.picture("screen"));
+    option(page, "fill")?.click();
+    page.choose(await photo("#214e5f"));
+    expect(page.picture("screen")).toBe(first);
+    await until(() => page.picture("screen") !== first);
+    // Where it goes was chosen for the announcement, not for one file.
+    expect(layout(page)).toBe("fill");
+    page.press("Remove picture");
+    await until(() => layout(page) === "words" && page.text().includes("Saved"));
+    expect(document.activeElement).toBe(page.button("Upload picture"));
+    expect((await now()).announcements).toMatchObject([
+      { pictures: [], work: { draft: { layout: "beside", pictureId: null } } },
+    ]);
+  });
+
+  it("that can't be used says why, and leaves the words alone", async () => {
+    const page = await open("writer", NEW);
+    await until(() => page.button("Upload picture"));
+    page.type("title", "Baptism Sunday");
+    page.choose(new TextEncoder().encode("Not a picture."));
+    await until(() => page.text().includes("Use a JPEG, PNG or WebP picture"));
+    const before = page.requests.length;
+    page.choose(new Uint8Array(PICTURE_LIMITS.bytes + 1));
+    await until(() => page.text().includes("This picture is too large"));
+    expect(page.requests.slice(before)).not.toContain("POST pictures");
+    page.offline = true;
+    page.choose(await photo());
+    await until(() => page.text().includes("That didn't upload. Try again."));
+    page.offline = false;
+    page.choose(await photo());
+    await until(() => page.picture("screen"));
+    expect(page.text()).not.toContain("That didn't upload");
+    expect(page.field("title").value).toBe("Baptism Sunday");
   });
 });
 

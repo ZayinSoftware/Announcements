@@ -40,6 +40,7 @@ export function ListScreen(props: {
     announcements.map((announcement) => (
       <Card
         announcement={announcement}
+        api={props.api}
         church={church}
         key={announcement.id}
         navigation={navigation}
@@ -153,6 +154,7 @@ function Section(props: {
 /** One announcement, drawn as people see it: what is published, or the draft while nothing is. */
 function Card(props: {
   readonly announcement: Announcement;
+  readonly api: AnnouncementsApi;
   readonly church: ChurchDay;
   readonly navigation: ModuleUiNavigation;
 }): ReactElement {
@@ -162,7 +164,7 @@ function Card(props: {
   return (
     <a className="announcements-card ek-focusable" href={link.href} onClick={link.onClick}>
       <div aria-hidden="true">
-        <Slide content={shown} />
+        <Slide content={shown} picture={props.api.picture(shown.pictureId)?.thumbnailUrl} />
       </div>
       <div className="announcements-card__copy">
         <span className="announcements-card__title">

@@ -10,6 +10,11 @@
 export interface AnnouncementContent {
   readonly title: string;
   readonly message: string;
+  /** A picture that was uploaded before, by its id. */
+  readonly pictureId: string | null;
+  /** Where the picture goes: beside the words, or over the whole screen instead of them. Without a
+   * picture it is always `beside`. */
+  readonly layout: PictureLayout;
   /** As the person typed it: `example.org/retreat`. {@link parseLink} says what it means. */
   readonly link: string;
   /** The first day it shows, `YYYY-MM-DD` on the church's calendar, or null for "once published". */
@@ -18,9 +23,13 @@ export interface AnnouncementContent {
   readonly showUntil: string | null;
 }
 
+export type PictureLayout = "beside" | "fill";
+
 export const EMPTY_CONTENT: AnnouncementContent = Object.freeze({
+  layout: "beside",
   link: "",
   message: "",
+  pictureId: null,
   showFrom: null,
   showUntil: null,
   title: "",
@@ -35,7 +44,30 @@ export const CONTENT_LIMITS = Object.freeze({
   title: 80,
 });
 
-const CONTENT_FIELDS = ["link", "message", "showFrom", "showUntil", "title"] as const;
+/** What a file has to be to become a picture. The pixels are counted too, because a small file can
+ * unpack into a very large picture. A phone's largest photos have 48 million. */
+export const PICTURE_LIMITS = Object.freeze({
+  bytes: 25 * 1024 * 1024,
+  pixels: 50_000_000,
+  types: ["image/jpeg", "image/png", "image/webp"],
+});
+
+const CONTENT_FIELDS = [
+  "layout",
+  "link",
+  "message",
+  "pictureId",
+  "showFrom",
+  "showUntil",
+  "title",
+] as const;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+/** Whether a value is an id as this module writes them: the lower-case text of a UUID. */
+export function isId(value: unknown): value is string {
+  return typeof value === "string" && UUID.test(value);
+}
 
 // Control characters never belong in any of these, and PostgreSQL cannot store the first of them. A
 // message may start a new line.
@@ -80,7 +112,7 @@ export function isCalendarDate(value: unknown): value is string {
 }
 
 /**
- * Reads content that came from outside: exactly the five fields, each something that can be saved. A
+ * Reads content that came from outside: exactly the fields above, each something that can be saved. A
  * value that is not answers with the first field that is wrong.
  */
 export function parseContent(
@@ -96,7 +128,7 @@ export function parseContent(
   if (unknownField !== undefined) {
     return { invalidField: "content" };
   }
-  const { link, message, showFrom, showUntil, title } = fields;
+  const { layout, link, message, pictureId, showFrom, showUntil, title } = fields;
   if (
     typeof title !== "string" ||
     title.length > CONTENT_LIMITS.title ||
@@ -119,13 +151,19 @@ export function parseContent(
   ) {
     return { invalidField: "link" };
   }
+  if (pictureId !== null && !isId(pictureId)) {
+    return { invalidField: "pictureId" };
+  }
+  if (layout !== "beside" && (layout !== "fill" || pictureId === null)) {
+    return { invalidField: "layout" };
+  }
   if (showFrom !== null && !isCalendarDate(showFrom)) {
     return { invalidField: "showFrom" };
   }
   if (showUntil !== null && !isCalendarDate(showUntil)) {
     return { invalidField: "showUntil" };
   }
-  return { content: { link, message, showFrom, showUntil, title } };
+  return { content: { layout, link, message, pictureId, showFrom, showUntil, title } };
 }
 
 export function sameContent(left: AnnouncementContent, right: AnnouncementContent): boolean {

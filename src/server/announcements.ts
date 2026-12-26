@@ -7,12 +7,13 @@ import {
 } from "@ekklesia/module-database/drizzle";
 import { and, asc, count, eq, gte, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { items, revisions } from "../schema/tables.js";
+import { items, pictures, revisions } from "../schema/tables.js";
 import type { Announcement } from "../shared/announcement.js";
 import { publishedStatus } from "../shared/announcement.js";
 import { type AnnouncementContent, publishProblems, sameContent } from "../shared/content.js";
 import { dayAfter, dayInZone } from "../shared/dates.js";
 import { AnnouncementsError } from "./errors.js";
+import type { Pictures } from "./pictures.js";
 
 /**
  * Everything that can happen to an announcement, over this module's own tables
@@ -77,8 +78,10 @@ const published = alias(revisions, "published");
 
 function contentOf(row: RevisionRow): AnnouncementContent {
   return {
+    layout: row.layout,
     link: row.link,
     message: row.message,
+    pictureId: row.pictureId,
     showFrom: row.showFrom,
     showUntil: row.showUntil,
     title: row.title,
@@ -88,27 +91,6 @@ function contentOf(row: RevisionRow): AnnouncementContent {
 /** Days and instants are both written so that text order is time order. */
 function compare(left: string, right: string): number {
   return left === right ? 0 : left < right ? -1 : 1;
-}
-
-function toAnnouncement(viewer: Viewer, stored: Stored): Announcement {
-  const { draft, item, published } = stored;
-  return {
-    id: item.id,
-    published: published === null ? null : contentOf(published),
-    status:
-      published === null
-        ? "draft"
-        : publishedStatus(published, item.takenDownAt !== null, viewer.today),
-    takenDownAt: item.takenDownAt?.toISOString() ?? null,
-    work: viewer.maySeeDrafts
-      ? {
-          draft: draft === null ? null : contentOf(draft),
-          editedAt: item.editedAt.toISOString(),
-          ready: item.readyAt !== null,
-          version: item.version,
-        }
-      : null,
-  };
 }
 
 /**
@@ -131,6 +113,7 @@ function endOf(
 
 export function createAnnouncements(
   executor: ModuleDatabaseExecutor,
+  shelf: Pick<Pictures, "address">,
   now: () => Date,
 ): Announcements {
   const database = moduleDrizzle(executor);
@@ -140,6 +123,33 @@ export function createAnnouncements(
     transaction: (run) =>
       executor.transaction(run, { isolation: "repeatable read", readOnly: true }),
   });
+
+  async function toAnnouncement(viewer: Viewer, stored: Stored): Promise<Announcement> {
+    const { item } = stored;
+    const published = stored.published === null ? null : contentOf(stored.published);
+    const draft = stored.draft === null || !viewer.maySeeDrafts ? null : contentOf(stored.draft);
+    const shown = new Set([published?.pictureId, draft?.pictureId]);
+    return {
+      id: item.id,
+      pictures: await Promise.all(
+        [...shown].flatMap((id) => (id == null ? [] : shelf.address(id))),
+      ),
+      published,
+      status:
+        published === null
+          ? "draft"
+          : publishedStatus(published, item.takenDownAt !== null, viewer.today),
+      takenDownAt: item.takenDownAt?.toISOString() ?? null,
+      work: viewer.maySeeDrafts
+        ? {
+            draft,
+            editedAt: item.editedAt.toISOString(),
+            ready: item.readyAt !== null,
+            version: item.version,
+          }
+        : null,
+    };
+  }
 
   /** Announcements with their revisions, in one statement: what an announcement says and its version
    * always belong together. */
@@ -170,14 +180,14 @@ export function createAnnouncements(
   ): Promise<Stored> {
     const stored = await lock(transaction, id);
     if (stored.item.version !== version) {
-      throw changed(viewer, stored);
+      throw await changed(viewer, stored);
     }
     return stored;
   }
 
-  function changed(viewer: Viewer, stored: Stored): AnnouncementsError {
+  async function changed(viewer: Viewer, stored: Stored): Promise<AnnouncementsError> {
     return new AnnouncementsError("ANNOUNCEMENTS_CHANGED", {
-      announcement: toAnnouncement(viewer, stored),
+      announcement: await toAnnouncement(viewer, stored),
     });
   }
 
@@ -203,6 +213,7 @@ export function createAnnouncements(
     id: string,
     content: AnnouncementContent,
   ): Promise<boolean> {
+    await holdPicture(transaction, content);
     const at = now();
     const inserted = await transaction
       .insert(items)
@@ -216,6 +227,36 @@ export function createAnnouncements(
       .insert(revisions)
       .values({ ...content, id: randomUUID(), itemId: id, state: "draft" });
     return true;
+  }
+
+  /** Holds the picture some words show until the transaction ends, so it cannot be cleared away now. */
+  async function holdPicture(
+    transaction: ModuleDrizzleTransaction,
+    { pictureId }: AnnouncementContent,
+  ): Promise<void> {
+    if (pictureId !== null) {
+      const found = await transaction
+        .select({ id: pictures.id })
+        .from(pictures)
+        .where(eq(pictures.id, pictureId))
+        .for("key share");
+      if (found.length === 0) {
+        throw new AnnouncementsError("ANNOUNCEMENTS_INVALID_REQUEST");
+      }
+    }
+  }
+
+  /** Notes when a draft let go of its picture, which is kept for a while from then on. */
+  async function releasePicture(
+    transaction: ModuleDrizzleTransaction,
+    draft: RevisionRow | null,
+  ): Promise<void> {
+    if (draft !== null && draft.pictureId !== null) {
+      await transaction
+        .update(pictures)
+        .set({ usedAt: now() })
+        .where(eq(pictures.id, draft.pictureId));
+    }
   }
 
   function refuseUnlessPublishable(content: AnnouncementContent, today: string): void {
@@ -238,7 +279,7 @@ export function createAnnouncements(
         // The same request again, because its first answer was lost: the announcement is there.
         const stored = await lock(transaction, id);
         if (stored.draft === null || !sameContent(contentOf(stored.draft), content)) {
-          throw changed(viewer, stored);
+          throw await changed(viewer, stored);
         }
         return toAnnouncement(viewer, stored);
       });
@@ -247,6 +288,7 @@ export function createAnnouncements(
     discardDraft(viewer, id, version) {
       return database.transaction(async (transaction) => {
         const stored = await lockAtVersion(transaction, viewer, id, version);
+        await releasePicture(transaction, stored.draft);
         if (stored.published === null) {
           await transaction.delete(items).where(eq(items.id, id));
           return null;
@@ -303,7 +345,7 @@ export function createAnnouncements(
             and(eq(published.itemId, items.id), eq(published.state, "published")),
           )
           .where(isPast(viewer.today));
-        const found = rows.map((row) => toAnnouncement(viewer, row));
+        const found = await Promise.all(rows.map((row) => toAnnouncement(viewer, row)));
         const having = (status: Announcement["status"]) =>
           found.filter((announcement) => announcement.status === status);
         return {
@@ -326,7 +368,7 @@ export function createAnnouncements(
         const stored = await lock(transaction, id);
         if (ready) {
           if (stored.draft === null) {
-            throw changed(viewer, stored);
+            throw await changed(viewer, stored);
           }
           refuseUnlessPublishable(contentOf(stored.draft), viewer.today);
         }
@@ -362,7 +404,8 @@ export function createAnnouncements(
           .map(({ id }) => id);
         const rows =
           ids.length === 0 ? [] : await withRevisions(transaction).where(inArray(items.id, ids));
-        const found = new Map(rows.map((row) => [row.item.id, toAnnouncement(viewer, row)]));
+        const read = await Promise.all(rows.map((row) => toAnnouncement(viewer, row)));
+        const found = new Map(read.map((announcement) => [announcement.id, announcement]));
         return { announcements: ids.flatMap((id) => found.get(id) ?? []), total: ended.length };
       });
     },
@@ -371,7 +414,7 @@ export function createAnnouncements(
       return database.transaction(async (transaction) => {
         const stored = await lockAtVersion(transaction, viewer, id, version);
         if (stored.draft === null) {
-          throw changed(viewer, stored);
+          throw await changed(viewer, stored);
         }
         refuseUnlessPublishable(contentOf(stored.draft), viewer.today);
         if (stored.published !== null) {
@@ -397,7 +440,7 @@ export function createAnnouncements(
       return database.transaction(async (transaction) => {
         const stored = await lock(transaction, id);
         if (stored.published === null) {
-          throw changed(viewer, stored);
+          throw await changed(viewer, stored);
         }
         if (stored.item.takenDownAt !== null) {
           refuseUnlessPublishable(contentOf(stored.published), viewer.today);
@@ -414,6 +457,10 @@ export function createAnnouncements(
         const before = draft ?? published;
         if (before !== null && sameContent(contentOf(before), content)) {
           return toAnnouncement(viewer, stored);
+        }
+        await holdPicture(transaction, content);
+        if (draft?.pictureId !== content.pictureId) {
+          await releasePicture(transaction, draft);
         }
         const backToPublished = published !== null && sameContent(contentOf(published), content);
         if (backToPublished && draft !== null) {
@@ -439,7 +486,7 @@ export function createAnnouncements(
       return database.transaction(async (transaction) => {
         const stored = await lock(transaction, id);
         if (stored.published === null) {
-          throw changed(viewer, stored);
+          throw await changed(viewer, stored);
         }
         // Already past: it is off the screens, and when it ended stays true.
         if (

@@ -118,11 +118,14 @@ export function OpenAnnouncement(props: OpenAnnouncementProps): ReactElement {
   if (draft !== undefined) {
     return <Editor {...props} church={list} draft={draft} />;
   }
-  return <Reading announcement={read as Announcement} church={list} navigation={navigation} />;
+  return (
+    <Reading announcement={read as Announcement} api={api} church={list} navigation={navigation} />
+  );
 }
 
 function Reading(props: {
   readonly announcement: Announcement;
+  readonly api: AnnouncementsApi;
   readonly church: ChurchDay;
   readonly navigation: ModuleUiNavigation;
 }): ReactElement {
@@ -141,7 +144,7 @@ function Reading(props: {
     >
       <div className="announcements-reading">
         <div className="announcements-screen">
-          <Slide content={words} />
+          <Slide content={words} picture={props.api.picture(words.pictureId)?.screenUrl} />
         </div>
         {link === undefined ? undefined : (
           <a

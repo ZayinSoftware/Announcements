@@ -21,6 +21,11 @@ const FAILURES: Readonly<
     message: "This announcement cannot be published as it is.",
     status: 422,
   },
+  ANNOUNCEMENTS_PICTURE_TOO_LARGE: { message: "This picture is too large.", status: 413 },
+  ANNOUNCEMENTS_PICTURE_UNUSABLE: {
+    message: "This file is not a JPEG, PNG or WebP picture that can be read.",
+    status: 422,
+  },
 });
 
 export class AnnouncementsError extends Error {

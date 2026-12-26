@@ -113,8 +113,13 @@ function Screens({ context }: { readonly context: ModuleUiHostContext }): ReactE
 
   /** Stores what an editor leaves behind, and lets go of it once that has worked. */
   const close = async (draft: Draft) => {
-    if (await draft.flush()) {
+    const uploading = draft.state().upload === "running";
+    if (await draft.finish()) {
       drafts.delete(draft.id);
+      if (uploading) {
+        // The list was there before the picture was.
+        void reload();
+      }
       return;
     }
     const others = (all: readonly Draft[]) => all.filter((other) => other !== draft);

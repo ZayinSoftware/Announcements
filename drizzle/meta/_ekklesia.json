@@ -7,6 +7,12 @@
       "destructive": {
         "mode": "none"
       }
+    },
+    {
+      "tag": "0001_pictures",
+      "destructive": {
+        "mode": "none"
+      }
     }
   ]
 }

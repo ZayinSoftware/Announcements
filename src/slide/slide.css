@@ -14,6 +14,19 @@
   width: 100%;
 }
 
+.announcements-slide[data-layout="beside"] {
+  background: #1b0b3d;
+  grid-template-columns: 44% 56%;
+}
+
+.announcements-slide__picture {
+  display: block;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+  width: 100%;
+}
+
 .announcements-slide__words {
   display: grid;
   gap: calc(2.2cqw * var(--fit, 1));
@@ -59,4 +72,17 @@
 
 .announcements-slide__link path {
   fill: #120033;
+}
+
+/* Beside a picture there is less room, so everything starts a little smaller. */
+.announcements-slide[data-layout="beside"] .announcements-slide__words {
+  margin-inline: 5cqw;
+}
+
+.announcements-slide[data-layout="beside"] .announcements-slide__title {
+  font-size: calc(6cqw * var(--fit, 1));
+}
+
+.announcements-slide[data-layout="beside"] .announcements-slide__message {
+  font-size: calc(3cqw * var(--fit, 1));
 }

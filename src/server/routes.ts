@@ -5,23 +5,23 @@ import type {
   ModuleRouteHandlerContext,
 } from "@ekklesia/module-sdk";
 import type { AnnouncementList, PastAnnouncements } from "../shared/announcement.js";
-import { type AnnouncementContent, parseContent } from "../shared/content.js";
+import { type AnnouncementContent, isId, PICTURE_LIMITS, parseContent } from "../shared/content.js";
 import { dayInZone } from "../shared/dates.js";
 import { type Announcements, createAnnouncements, type Viewer } from "./announcements.js";
 import { AnnouncementsError, answer } from "./errors.js";
+import { createPictures, PICTURE_BUCKET, type Pictures } from "./pictures.js";
 import { readSettings } from "./settings.js";
 
 const PAST_PAGE_SIZE = 24;
 /** Room for every field at its longest, however it is escaped. */
 const MAX_BODY_BYTES = 16_384;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
-
 type Context = ModuleRouteHandlerContext<ModuleDatabaseExecutor>;
 
 interface Call {
   readonly announcements: Announcements;
   readonly context: Context;
+  readonly pictures: Pictures;
   readonly request: Request;
   readonly viewer: Viewer;
 }
@@ -31,7 +31,7 @@ function invalidRequest(): AnnouncementsError {
 }
 
 function requireId(value: unknown): string {
-  if (typeof value !== "string" || !UUID.test(value)) {
+  if (!isId(value)) {
     throw invalidRequest();
   }
   return value;
@@ -90,6 +90,9 @@ export function registerRoutes(
     path: ModuleRouteDefinitionInput["path"],
     permission: "announcements.read" | "announcements.write" | "announcements.publish",
     respond: (call: Call) => Promise<unknown>,
+    body: Pick<ModuleRouteDefinitionInput, "bodyMode" | "maxBodyBytes"> = {
+      maxBodyBytes: method === "GET" ? 0 : MAX_BODY_BYTES,
+    },
   ): void {
     http.route({
       handler: (request, context) =>
@@ -102,10 +105,14 @@ export function registerRoutes(
             timeZone,
             today: dayInZone(now(), timeZone),
           };
-          const announcements = createAnnouncements(context.services.database, now);
-          return Response.json(await respond({ announcements, context, request, viewer }));
+          const { database } = context.services;
+          const pictures = createPictures(database, context.storage.bucket(PICTURE_BUCKET), now);
+          const announcements = createAnnouncements(database, pictures, now);
+          return Response.json(
+            await respond({ announcements, context, pictures, request, viewer }),
+          );
         }),
-      maxBodyBytes: method === "GET" ? 0 : MAX_BODY_BYTES,
+      ...body,
       method,
       path,
       permission,
@@ -183,5 +190,15 @@ export function registerRoutes(
 
   route("POST", "/items/:id/put-back", "announcements.publish", (call) =>
     call.announcements.putBack(call.viewer, idOf(call)),
+  );
+
+  // The body is the file itself. A decoder needs all of it, so it is read whole; Ekklesia counts it on
+  // the way in and answers for one that turns out larger than this.
+  route(
+    "POST",
+    "/pictures",
+    "announcements.write",
+    async ({ pictures, request }) => pictures.upload(new Uint8Array(await request.arrayBuffer())),
+    { bodyMode: "streamed", maxBodyBytes: PICTURE_LIMITS.bytes },
   );
 }
