@@ -43,17 +43,29 @@ export const items = moduleTable(
  * A picture someone uploaded. Its files never change: another picture is another row. The row is there
  * before the files are, so a file is never left behind that nothing here knows of.
  */
-export const pictures = moduleTable("pictures", {
-  id: uuid("id").primaryKey(),
-  /** What the uploaded file is, which its name in storage ends with. */
-  format: text("format", { enum: ["jpg", "png", "webp"] }).notNull(),
-  /** The size of the one screens show, not of the file that was uploaded. */
-  width: integer("width").notNull(),
-  height: integer("height").notNull(),
-  /** When it was uploaded or, later, when an announcement let go of it. One that no announcement has is
-   * kept for a while after that, so changing one's mind brings it back. */
-  usedAt: instant("used_at").notNull(),
-});
+export const pictures = moduleTable(
+  "pictures",
+  {
+    id: uuid("id").primaryKey(),
+    /** An announcement can only be given one that is `ready`: `uploading` has not all of its files yet, and
+     * `deleting` may already have lost some. */
+    state: text("state", { enum: ["uploading", "ready", "deleting"] }).notNull(),
+    /** What the uploaded file is, which its name in storage ends with. */
+    format: text("format", { enum: ["jpg", "png", "webp"] }).notNull(),
+    /** The size of the one screens show, not of the file that was uploaded. */
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    /** When it was uploaded or, later, when an announcement let go of it. One that no announcement has is
+     * kept for a while after that, so changing one's mind brings it back. */
+    usedAt: instant("used_at").notNull(),
+  },
+  (table) => [
+    check(
+      "announcements_pictures_state_check",
+      sql`${table.state} in ('uploading', 'ready', 'deleting')`,
+    ),
+  ],
+);
 
 /**
  * What an announcement says and when it shows. At most one revision of an announcement is its draft
