@@ -1,7 +1,7 @@
 # Announcements
 
 > [!WARNING]
-> **Announcements is a pre-release module for Ekklesia, under active development.** It has no release yet and no screens yet. Do not install it for real use.
+> **Announcements is a pre-release module for Ekklesia, under active development.** It has no release yet. Do not install it for real use.
 >
 > **Security issues:** please report them privately; see [SECURITY.md](SECURITY.md). Do not open public issues for vulnerabilities.
 
@@ -16,13 +16,16 @@ module package.
 
 ## Status
 
-The server side is here: drafts, publishing, scheduling by the church's own calendar days, taking down and
-putting back, and three permissions (read, write, publish). The Dashboard page, pictures, and showing
-announcements on screens through [Signage](https://github.com/ZayinSoftware/Signage) come next.
+The Dashboard page is here: write an announcement with a live preview, choose its days, publish it, change
+it, take it down and put it back. Work is saved as it is typed, and there are three permissions (read,
+write, publish). Pictures, and showing announcements on screens through
+[Signage](https://github.com/ZayinSoftware/Signage), come next: until then, no screen shows one.
 
 - `src/shared` holds what an announcement is and the rules for it, used by the server and the browser alike.
 - `src/schema` and `drizzle` hold its tables and their migrations.
 - `src/server` holds the API and what each request may change.
+- `src/slide` draws an announcement the way a screen shows it.
+- `src/ui` holds the page in the Dashboard.
 - [`docs/architecture/decisions`](docs/architecture/decisions/README.md) says why it works this way.
 
 ## Commands
@@ -54,8 +57,8 @@ new module trips over. Ekklesia refuses a package whose files disagree about its
 ## What is not here yet
 
 - **An integration job.** The tests run the module's own SQL on PostgreSQL, over one connection and without
-  Ekklesia around it. They say nothing about a browser, an installation, or two people saving at the same
-  moment. Signage's `ci/integration.sh` is the worked example.
+  Ekklesia around it. The page is tested in happy-dom, which draws nothing. They say nothing about how it
+  looks, an installation, or two people saving at the same moment. Signage's `ci/integration.sh` is the worked example.
 - **A release workflow.** Signage's `Release Signage` workflow is the worked example.
 
 ## License

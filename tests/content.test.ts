@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { publishedStatus } from "../src/shared/announcement.js";
 import {
   CONTENT_LIMITS,
+  cleanText,
   EMPTY_CONTENT,
+  fitLines,
   isCalendarDate,
   parseContent,
   parseLink,
@@ -34,6 +36,20 @@ describe("what can be saved", () => {
     ["showUntil", "2027-01-06T00:00:00Z"],
   ])("refuses a %s of %j", (field, value) => {
     expect(parseContent({ ...EMPTY_CONTENT, [field]: value })).toEqual({ invalidField: field });
+  });
+
+  it("accepts whatever is typed or pasted, once it is cleaned", () => {
+    const pasted = "One\r\ntwo\rthree\tfour\u0000\u0007";
+    expect(cleanText(pasted)).toBe("One\ntwo\nthree four");
+    expect(parseContent({ ...EMPTY_CONTENT, message: cleanText(pasted) })).toHaveProperty(
+      "content",
+    );
+  });
+
+  it("keeps every word of a message with too many lines", () => {
+    expect(fitLines("1\n2\n3")).toBe("1\n2\n3");
+    expect(fitLines("1\n2\n3\n4\n5\n6\n7\n8\n")).toBe("1\n2\n3\n4\n5\n6\n7\n8 ");
+    expect(fitLines("1\n2\n3\n4\n5\n6\n7\n8\n9\n10")).toBe("1\n2\n3\n4\n5\n6\n7\n8 9 10");
   });
 
   it("refuses anything but the fields it knows", () => {

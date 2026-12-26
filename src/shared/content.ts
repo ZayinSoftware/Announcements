@@ -44,6 +44,24 @@ const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/u;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: refusing them is the point.
 const CONTROL_CHARACTERS_EXCEPT_NEWLINE = /[\u0000-\u0009\u000b-\u001f\u007f]/u;
 
+/** Text as it can be saved, from whatever a person typed or pasted. */
+export function cleanText(text: string): string {
+  return text
+    .replace(/\r\n?/gu, "\n")
+    .replace(/\t/gu, " ")
+    .replace(new RegExp(CONTROL_CHARACTERS_EXCEPT_NEWLINE, "gu"), "");
+}
+
+/** A message on as many lines as it may have. What is below the last one moves up onto it. */
+export function fitLines(message: string): string {
+  const lines = message.split("\n");
+  const last = CONTENT_LIMITS.messageLineBreaks;
+  return [
+    ...lines.slice(0, last),
+    ...(lines.length > last ? [lines.slice(last).join(" ")] : []),
+  ].join("\n");
+}
+
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/u;
 
 /** Whether a value is a real calendar day, written `YYYY-MM-DD`. */

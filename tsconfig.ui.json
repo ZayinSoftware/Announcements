@@ -5,13 +5,12 @@
     "types": []
   },
   "include": [
+    "src/module-styles.d.ts",
     "src/shared/**/*.ts",
+    "src/slide/**/*.tsx",
+    "src/slide/**/*.ts",
     "src/version.ts",
     "src/ui/**/*.tsx",
-    "src/ui/**/*.ts",
-    "src/display/**/*.tsx",
-    "src/display/**/*.ts",
-    "src/contributions/**/*.tsx",
-    "src/contributions/**/*.ts"
+    "src/ui/**/*.ts"
   ]
 }
