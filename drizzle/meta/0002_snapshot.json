@@ -1,6 +1,6 @@
 {
-  "id": "797aff12-0f12-4de0-bc5f-5226f3c700d2",
-  "prevId": "3d573a6c-ddff-4d4c-b3bb-b7abec4c0e10",
+  "id": "72422162-f729-4346-9256-e3c64ff9506a",
+  "prevId": "1628bf0e-8db7-4cea-9a8e-ab1cea72395c",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -86,6 +86,12 @@
           "primaryKey": true,
           "notNull": true
         },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "format": {
           "name": "format",
           "type": "text",
@@ -116,7 +122,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "announcements_pictures_state_check": {
+          "name": "announcements_pictures_state_check",
+          "value": "\"announcements_pictures\".\"state\" in ('uploading', 'ready', 'deleting')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.announcements_revisions": {
@@ -260,8 +271,12 @@
           "name": "announcements_revisions_item_id_announcements_items_id_fk",
           "tableFrom": "announcements_revisions",
           "tableTo": "announcements_items",
-          "columnsFrom": ["item_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "item_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -269,8 +284,12 @@
           "name": "announcements_revisions_picture_id_announcements_pictures_id_fk",
           "tableFrom": "announcements_revisions",
           "tableTo": "announcements_pictures",
-          "columnsFrom": ["picture_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "picture_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -328,7 +347,10 @@
       "compositePrimaryKeys": {
         "announcements_turns_selection_scope_id_channel_group_id_pk": {
           "name": "announcements_turns_selection_scope_id_channel_group_id_pk",
-          "columns": ["selection_scope_id", "channel_group_id"]
+          "columns": [
+            "selection_scope_id",
+            "channel_group_id"
+          ]
         }
       },
       "uniqueConstraints": {},
