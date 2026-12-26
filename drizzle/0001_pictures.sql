@@ -1,9 +1,11 @@
 CREATE TABLE "announcements_pictures" (
 	"id" uuid PRIMARY KEY NOT NULL,
+	"state" text NOT NULL,
 	"format" text NOT NULL,
 	"width" integer NOT NULL,
 	"height" integer NOT NULL,
-	"used_at" timestamp with time zone NOT NULL
+	"used_at" timestamp with time zone NOT NULL,
+	CONSTRAINT "announcements_pictures_state_check" CHECK ("announcements_pictures"."state" in ('uploading', 'ready', 'deleting'))
 );
 --> statement-breakpoint
 ALTER TABLE "announcements_revisions" ADD COLUMN "picture_id" uuid;--> statement-breakpoint

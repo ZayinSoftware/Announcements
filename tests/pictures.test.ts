@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { ModuleDatabaseExecutor } from "@ekklesia/module-database";
 import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Announcement, AnnouncementFailure, Picture } from "../src/shared/announcement.js";
@@ -219,7 +220,6 @@ describe("uploading a picture", () => {
     expect(rows).toHaveLength(1);
 
     storage.failing = undefined;
-    later(8 * DAY);
     const next = await uploaded();
     expect(await remaining()).toEqual([next]);
   });
@@ -276,6 +276,34 @@ describe("a picture in an announcement", () => {
     const answer = await save(announcement, { pictureId: randomUUID() });
     expect([answer.status, answer.body.code]).toEqual([400, "ANNOUNCEMENTS_INVALID_REQUEST"]);
   });
+
+  it("cannot be one whose files are not all there yet", async () => {
+    const announcement = await draft({});
+    let early: Awaited<ReturnType<typeof save>> | undefined;
+    const slow = createTestStorage(["pictures"]);
+    const sendToSlow = await startModule(
+      database.executor,
+      {},
+      {
+        ...slow,
+        bucket: (name) => {
+          const bucket = slow.bucket(name);
+          return {
+            ...bucket,
+            put: async (key, ...rest) => {
+              if (key.endsWith("thumbnail.webp")) {
+                early = await save(announcement, { pictureId: key.split("/")[0] ?? "" });
+              }
+              return bucket.put(key, ...rest);
+            },
+          };
+        },
+      },
+    );
+    const { body } = await sendToSlow<Picture>("writer", "POST", "/pictures", await photo());
+    expect(early?.status).toBe(400);
+    expect((await save(announcement, { pictureId: body.id })).status).toBe(200);
+  });
 });
 
 describe("pictures nobody has", () => {
@@ -329,6 +357,43 @@ describe("pictures nobody has", () => {
     storage.failing = undefined;
     const last = await uploaded();
     expect(await remaining()).toEqual([next, last].sort());
+  });
+
+  it("cannot be used again once one of its files is gone, and lose the rest later", async () => {
+    const old = await uploaded();
+    const announcement = await draft({});
+    later(8 * DAY);
+    storage.failing = /^delete .*thumbnail/u;
+    const next = await uploaded();
+    expect([stored(old, "screen.webp"), stored(old, "thumbnail.webp")]).toEqual([
+      undefined,
+      expect.anything(),
+    ]);
+    const answer = await save(announcement, { pictureId: old });
+    expect([answer.status, answer.body.code]).toEqual([400, "ANNOUNCEMENTS_INVALID_REQUEST"]);
+
+    storage.failing = undefined;
+    const last = await uploaded();
+    expect(await remaining()).toEqual([next, last].sort());
+  });
+
+  it("stay for another week when someone used one just before it was cleared away", async () => {
+    const old = await uploaded();
+    const announcement = await draft({});
+    later(8 * DAY);
+    // Found to be left over, and then put in a draft and taken out again.
+    const busy: ModuleDatabaseExecutor = {
+      ...database.executor,
+      transaction: async (run, options) => {
+        const { body } = await save(announcement, { pictureId: old });
+        expect((await save(body, {})).status).toBe(200);
+        return database.executor.transaction(run, options);
+      },
+    };
+    const sendToBusy = await startModule(busy, {}, storage);
+    const { body } = await sendToBusy<Picture>("writer", "POST", "/pictures", await photo());
+    expect(await remaining()).toEqual([old, body.id].sort());
+    expect(idsIn(await draft({ pictureId: old }))).toEqual([old]);
   });
 });
 

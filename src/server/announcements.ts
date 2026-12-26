@@ -244,7 +244,7 @@ export function createAnnouncements(
       const found = await transaction
         .select({ id: pictures.id })
         .from(pictures)
-        .where(eq(pictures.id, pictureId))
+        .where(and(eq(pictures.id, pictureId), eq(pictures.state, "ready")))
         .for("key share");
       if (found.length === 0) {
         throw new AnnouncementsError("ANNOUNCEMENTS_INVALID_REQUEST");

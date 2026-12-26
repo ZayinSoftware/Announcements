@@ -1,5 +1,5 @@
 {
-  "id": "3d573a6c-ddff-4d4c-b3bb-b7abec4c0e10",
+  "id": "1628bf0e-8db7-4cea-9a8e-ab1cea72395c",
   "prevId": "4293f9b7-53e0-4564-83ec-5093cdf7ba7d",
   "version": "7",
   "dialect": "postgresql",
@@ -86,6 +86,12 @@
           "primaryKey": true,
           "notNull": true
         },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "format": {
           "name": "format",
           "type": "text",
@@ -116,7 +122,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "announcements_pictures_state_check": {
+          "name": "announcements_pictures_state_check",
+          "value": "\"announcements_pictures\".\"state\" in ('uploading', 'ready', 'deleting')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.announcements_revisions": {

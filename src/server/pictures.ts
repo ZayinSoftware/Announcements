@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ModuleDatabaseExecutor } from "@ekklesia/module-database";
 import { type ModuleDrizzleTransaction, moduleDrizzle } from "@ekklesia/module-database/drizzle";
 import type { ModuleStorageBucket } from "@ekklesia/module-sdk";
-import { and, eq, lt, notExists } from "drizzle-orm";
+import { and, eq, lt, notExists, or, type SQL } from "drizzle-orm";
 import sharp from "sharp";
 import { pictures, revisions } from "../schema/tables.js";
 import type { Picture } from "../shared/announcement.js";
@@ -109,43 +109,62 @@ export function createPictures(
 ): Pictures {
   const database = moduleDrizzle(executor);
 
-  const unused = (source: Pick<ModuleDrizzleTransaction, "select">) =>
-    notExists(
-      source
-        .select({ id: revisions.id })
-        .from(revisions)
-        .where(eq(revisions.pictureId, pictures.id)),
+  /** The pictures to clear away: let go of long enough ago and in no announcement, or begun before. */
+  const leftOver = (source: Pick<ModuleDrizzleTransaction, "select">) =>
+    or(
+      eq(pictures.state, "deleting"),
+      and(
+        lt(pictures.usedAt, new Date(now().getTime() - KEEP_UNUSED)),
+        notExists(
+          source
+            .select({ id: revisions.id })
+            .from(revisions)
+            .where(eq(revisions.pictureId, pictures.id)),
+        ),
+      ),
     );
 
   /**
-   * Removes a picture nobody has. The row goes only together with the files: when storage does not
-   * answer it stays, and a later upload tries again. Someone who starts using the picture at this
-   * moment holds its row, and then it stays as well.
+   * Removes a picture, if it still is what `which` says once nobody else holds its row. A removed file
+   * does not come back, so the row says `deleting` for good before the first one goes, and is there until
+   * the last one has: when storage does not answer, a later upload goes on with it.
    */
-  async function remove(id: string): Promise<void> {
-    await database.transaction(async (transaction) => {
-      const [gone] = await transaction
-        .delete(pictures)
-        .where(and(eq(pictures.id, id), unused(transaction)))
+  async function remove(
+    id: string,
+    which: (source: ModuleDrizzleTransaction) => SQL | undefined,
+  ): Promise<void> {
+    const removing = await database.transaction(async (transaction) => {
+      // Locked first and asked second. The question then sees the announcement of whoever held the row.
+      await transaction
+        .select({ id: pictures.id })
+        .from(pictures)
+        .where(eq(pictures.id, id))
+        .for("update");
+      const [picture] = await transaction
+        .update(pictures)
+        .set({ state: "deleting" })
+        .where(and(eq(pictures.id, id), which(transaction)))
         .returning({ format: pictures.format });
-      if (gone !== undefined) {
-        await Promise.all(
-          [originalKey(id, gone.format), screenKey(id), thumbnailKey(id)].map((key) =>
-            bucket.delete(key),
-          ),
-        );
-      }
+      return picture;
     });
+    if (removing !== undefined) {
+      await Promise.all(
+        [originalKey(id, removing.format), screenKey(id), thumbnailKey(id)].map((key) =>
+          bucket.delete(key),
+        ),
+      );
+      await database.delete(pictures).where(eq(pictures.id, id));
+    }
   }
 
-  async function clearUnused(): Promise<void> {
+  async function clearLeftOver(): Promise<void> {
     const found = await database
       .select({ id: pictures.id })
       .from(pictures)
-      .where(and(lt(pictures.usedAt, new Date(now().getTime() - KEEP_UNUSED)), unused(database)))
+      .where(leftOver(database))
       .limit(CLEAR_AT_ONCE);
     for (const { id } of found) {
-      await remove(id);
+      await remove(id, leftOver);
     }
   }
 
@@ -171,21 +190,30 @@ export function createPictures(
       const id = randomUUID();
       // The row first: whatever happens to the files after it, there is something that knows of them,
       // and a picture whose files did not all arrive is one nobody was ever told about.
-      await database
-        .insert(pictures)
-        .values({ format, height: screen.height, id, usedAt: now(), width: screen.width });
+      await database.insert(pictures).values({
+        format,
+        height: screen.height,
+        id,
+        state: "uploading",
+        usedAt: now(),
+        width: screen.width,
+      });
       try {
         await bucket.put(originalKey(id, format), file, {
           contentType: format === "jpg" ? "image/jpeg" : `image/${format}`,
         });
         await bucket.put(screenKey(id), screen.data, { contentType: "image/webp" });
         await bucket.put(thumbnailKey(id), thumbnail.data, { contentType: "image/webp" });
+        await database
+          .update(pictures)
+          .set({ state: "ready" })
+          .where(and(eq(pictures.id, id), eq(pictures.state, "uploading")));
       } catch (error) {
-        await remove(id).catch(() => undefined);
+        await remove(id, () => eq(pictures.state, "uploading")).catch(() => undefined);
         throw error;
       }
       // Not this person's concern when it does not work.
-      await clearUnused().catch(() => undefined);
+      await clearLeftOver().catch(() => undefined);
       return address(id);
     },
   };

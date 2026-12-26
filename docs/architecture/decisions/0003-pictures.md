@@ -39,6 +39,11 @@ not know of. A picture no announcement has is kept for a week after it was uploa
 covers changing one's mind and undoing. Then a later upload clears it away. There is no timer: a module
 has none to rely on.
 
+A deleted file does not come back, whatever the database does next. So the row says that a picture is being
+deleted before its first file goes, and says so until the last one has gone. An announcement can only be given
+a picture that has all its files. Whether anyone has it, and since when not, is asked again while its row
+is locked.
+
 What was published once keeps its picture, like its words.
 
 ## Consequences
