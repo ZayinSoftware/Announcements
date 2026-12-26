@@ -47,3 +47,24 @@ export function dayAfter(day: string): string {
   next.setUTCDate(next.getUTCDate() + 1);
   return next.toISOString().slice(0, 10);
 }
+
+const DAY_MS = 86_400_000;
+
+/**
+ * The moment a day is over in a time zone. Found by halving, because a day does not always end at
+ * midnight or last 24 hours: some places change their clocks then.
+ */
+export function endOfDay(day: string, timeZone: string): Date {
+  // No time zone is a whole day from UTC, so the day is not over at the first and is over at the second.
+  let during = Date.parse(`${day}T00:00:00Z`) - DAY_MS;
+  let after = during + 3 * DAY_MS;
+  while (after - during > 1) {
+    const between = Math.floor((during + after) / 2);
+    if (dayInZone(new Date(between), timeZone) <= day) {
+      during = between;
+    } else {
+      after = between;
+    }
+  }
+  return new Date(after);
+}

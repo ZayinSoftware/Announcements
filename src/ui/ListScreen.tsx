@@ -95,6 +95,16 @@ export function ListScreen(props: {
           </span>
         </InlineNotice>
       )}
+      {list === undefined || list.screens === "used" || current.length === 0 ? undefined : (
+        <InlineNotice tone="info">
+          <span>
+            No screen shows announcements yet.{" "}
+            {list.screens === "unused"
+              ? "Add them to a timeline in Signage."
+              : "Screens need the Signage module."}
+          </span>
+        </InlineNotice>
+      )}
       {nothing ? (
         <EmptyState
           action={

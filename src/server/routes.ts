@@ -4,13 +4,15 @@ import type {
   ModuleRouteDefinitionInput,
   ModuleRouteHandlerContext,
 } from "@ekklesia/module-sdk";
-import type { AnnouncementList, PastAnnouncements } from "../shared/announcement.js";
+import type { Announcement, AnnouncementList, PastAnnouncements } from "../shared/announcement.js";
 import { type AnnouncementContent, isId, PICTURE_LIMITS, parseContent } from "../shared/content.js";
 import { dayInZone } from "../shared/dates.js";
 import { type Announcements, createAnnouncements, type Viewer } from "./announcements.js";
 import { AnnouncementsError, answer } from "./errors.js";
 import { createPictures, PICTURE_BUCKET, type Pictures } from "./pictures.js";
+import { createRotation } from "./rotation.js";
 import { readSettings } from "./settings.js";
+import type { Screens } from "./signage.js";
 
 const PAST_PAGE_SIZE = 24;
 /** Room for every field at its longest, however it is escaped. */
@@ -83,6 +85,7 @@ function requireVersion(value: unknown): number {
  */
 export function registerRoutes(
   http: ModuleHttpRouteRegistrar<ModuleDatabaseExecutor>,
+  screens: Pick<Screens, "changed" | "connected">,
   now: () => Date,
 ): void {
   function route(
@@ -121,16 +124,24 @@ export function registerRoutes(
 
   const idOf = (call: Call) => requireId(call.context.params.id);
 
-  route(
-    "GET",
-    "/items",
-    "announcements.read",
-    async (call): Promise<AnnouncementList> => ({
+  /** Everything that changes what people see goes through here, so the screens hear of it. */
+  const show = async (change: Promise<Announcement>) => {
+    const announcement = await change;
+    screens.changed(announcement.id);
+    return announcement;
+  };
+
+  route("GET", "/items", "announcements.read", async (call): Promise<AnnouncementList> => {
+    const { timeZone, timeZoneKnown } = readSettings(call.context.config);
+    const rotation = createRotation(call.context.services.database, timeZone);
+    return {
       ...(await call.announcements.list(call.viewer)),
+      screens: (await rotation.everUsed()) ? "used" : screens.connected ? "unused" : "none",
+      timeZone,
+      timeZoneKnown,
       today: call.viewer.today,
-      ...readSettings(call.context.config),
-    }),
-  );
+    };
+  });
 
   route("GET", "/past", "announcements.read", (call): Promise<PastAnnouncements> => {
     const offset = new URL(call.request.url).searchParams.get("offset") ?? "0";
@@ -181,15 +192,15 @@ export function registerRoutes(
 
   route("POST", "/items/:id/publish", "announcements.publish", async (call) => {
     const body = await readBody(call.request, ["version"]);
-    return call.announcements.publish(call.viewer, idOf(call), requireVersion(body.version));
+    return show(call.announcements.publish(call.viewer, idOf(call), requireVersion(body.version)));
   });
 
   route("POST", "/items/:id/take-down", "announcements.publish", (call) =>
-    call.announcements.takeDown(call.viewer, idOf(call)),
+    show(call.announcements.takeDown(call.viewer, idOf(call))),
   );
 
   route("POST", "/items/:id/put-back", "announcements.publish", (call) =>
-    call.announcements.putBack(call.viewer, idOf(call)),
+    show(call.announcements.putBack(call.viewer, idOf(call))),
   );
 
   // The body is the file itself. A decoder needs all of it, so it is read whole; Ekklesia counts it on

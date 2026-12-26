@@ -10,7 +10,7 @@ import {
   parseLink,
   publishProblems,
 } from "../src/shared/content.js";
-import { dayInZone, isTimeZone } from "../src/shared/dates.js";
+import { dayInZone, endOfDay, isTimeZone } from "../src/shared/dates.js";
 
 const TODAY = "2027-01-06";
 
@@ -142,6 +142,20 @@ describe("the church's day", () => {
     expect(dayInZone(lateEvening, "America/Chicago")).toBe("2027-01-06");
     expect(dayInZone(new Date("2027-01-07T06:00:00Z"), "America/Chicago")).toBe("2027-01-07");
     expect(dayInZone(lateEvening, "Asia/Kolkata")).toBe("2027-01-07");
+  });
+
+  it.each([
+    ["America/Chicago", "2027-01-06", "2027-01-07T06:00:00.000Z"],
+    // Summer time ends on this day, so it lasts 25 hours.
+    ["America/Chicago", "2027-11-07", "2027-11-08T06:00:00.000Z"],
+    // The clocks go from midnight straight to one o'clock, so the next day starts then.
+    ["America/Santiago", "2027-09-04", "2027-09-05T04:00:00.000Z"],
+    // Eleven at night comes twice, and the day is over after the second one.
+    ["America/Santiago", "2027-04-03", "2027-04-04T04:00:00.000Z"],
+    ["Pacific/Kiritimati", "2027-01-06", "2027-01-06T10:00:00.000Z"],
+    ["+05:00", "2027-01-06", "2027-01-06T19:00:00.000Z"],
+  ])("ends in %s on %s at %s", (timeZone, day, end) => {
+    expect(endOfDay(day, timeZone).toISOString()).toBe(end);
   });
 
   it("knows which time zones exist", () => {

@@ -5,6 +5,7 @@ import {
   index,
   integer,
   pgTableCreator,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -98,4 +99,21 @@ export const revisions = moduleTable(
       sql`(${table.state} = 'draft') = (${table.publishedAt} is null)`,
     ),
   ],
+);
+
+/**
+ * Whose turn it was last in each rotation on screens. Kept as a place in the round and not as the
+ * announcement that had it, so the round goes on from there when that one is gone.
+ */
+export const turns = moduleTable(
+  "turns",
+  {
+    /** Which rotation, in Signage's words. They mean nothing here. */
+    selectionScopeId: text("selection_scope_id").notNull(),
+    channelGroupId: text("channel_group_id").notNull(),
+    /** The place itself: an announcement's `created_at` and `id`. Null until one was shown. */
+    lastCreatedAt: instant("last_created_at"),
+    lastItemId: uuid("last_item_id"),
+  },
+  (table) => [primaryKey({ columns: [table.selectionScopeId, table.channelGroupId] })],
 );

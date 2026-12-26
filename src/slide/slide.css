@@ -10,6 +10,9 @@
   color: #fff;
   container-type: inline-size;
   display: grid;
+  /* The first is what a screen brings with it, the second the same typeface in the Dashboard. */
+  font-family: "Announcements Roboto", Roboto, system-ui, sans-serif;
+  line-height: 1.35;
   overflow: hidden;
   width: 100%;
 }
@@ -48,7 +51,6 @@
 .announcements-slide__message {
   color: #e9e4f8;
   font-size: calc(3.4cqw * var(--fit, 1));
-  line-height: 1.35;
   white-space: pre-line;
 }
 
