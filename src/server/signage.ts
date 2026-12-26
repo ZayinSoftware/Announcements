@@ -1,8 +1,9 @@
 import type { ModuleDatabaseExecutor } from "@ekklesia/module-database";
 import type { ModuleRuntimeContext } from "@ekklesia/module-sdk";
 import { isId } from "../shared/content.js";
-import { type ScreenWords, SLIDE_CONTRIBUTION } from "../shared/screen.js";
+import { type ScreenPayload, SLIDE_CONTRIBUTION } from "../shared/screen.js";
 import { MODULE_VERSION } from "../version.js";
+import { createPictures, PICTURE_BUCKET } from "./pictures.js";
 import { createRotation, type ScreenSlide } from "./rotation.js";
 import { readSettings } from "./settings.js";
 
@@ -13,7 +14,8 @@ import { readSettings } from "./settings.js";
  * `docs/provider-contract.md`, because no module imports another. Signage checks everything that crosses.
  */
 const CONTENT_PROVIDERS = "signage.content-providers";
-const CONTRACT_VERSION = "1.0.0";
+/** The first with pictures and names. A Signage before it takes the same answers and leaves those out. */
+const CONTRACT_VERSION = "1.1.0";
 
 /** Long enough to read the longest message, twice. */
 const DEFAULT_DURATION_MS = 10_000;
@@ -35,6 +37,8 @@ export interface SignageProviderRegistration {
   readonly providerId: string;
   readonly providerVersion: string;
   readonly contractVersion: string;
+  /** What staff see this module called. */
+  readonly displayName: string;
   readonly renderer: { readonly contributionId: string; readonly contributionVersion: string };
   readonly defaultDurationMs: number;
   listSources(): readonly { readonly id: string; readonly label: string }[];
@@ -42,6 +46,8 @@ export interface SignageProviderRegistration {
   resolveNext(request: ResolveRequest): Promise<Resolution | null>;
   /** One announcement again, as it is now. */
   refresh(request: RefreshRequest): Promise<Resolution>;
+  /** Where a screen can fetch a picture for the next few minutes, or null when there is none. */
+  readPicture(request: PictureRequest): Promise<{ readonly url: string } | null>;
 }
 
 export interface ResolveRequest {
@@ -56,16 +62,31 @@ export interface RefreshRequest {
   readonly at: string;
 }
 
+export interface PictureRequest {
+  readonly itemId: string;
+  readonly key: string;
+  readonly revision: string;
+}
+
 export interface Resolution {
   readonly itemId: string;
   /** Changes when what the announcement says does. */
   readonly itemRevision: string;
+  /** What staff see it called. */
+  readonly label?: string;
   readonly availableUntil?: string | null;
   /** It is not to be shown any more. Signage takes it off at the next change of slide. */
   readonly withdrawn?: boolean;
   readonly variants: readonly {
     readonly audienceKey: null;
-    readonly payload: ScreenWords | Record<string, never>;
+    readonly payload: ScreenPayload | Record<string, never>;
+  }[];
+  /** The pictures it needs. One is fetched once and kept, by its key and revision. */
+  readonly pictures?: readonly {
+    readonly key: string;
+    readonly revision: string;
+    readonly width: number;
+    readonly height: number;
   }[];
 }
 
@@ -88,18 +109,25 @@ export function createScreens(): Screens {
       handle?.invalidate({ itemId: id });
     },
 
-    connect({ capabilities, config, services }) {
+    connect({ capabilities, config, services, storage }) {
       const signage = capabilities.resolve(CONTENT_PROVIDERS);
       if (signage === undefined) {
         return;
       }
-      const rotation = createRotation(services.database, readSettings(config).timeZone);
+      const { database } = services;
+      const rotation = createRotation(database, readSettings(config).timeZone);
+      const pictures = createPictures(database, storage.bucket(PICTURE_BUCKET), () => new Date());
       handle = (signage.implementation as SignageContentProviders).register({
         contractVersion: CONTRACT_VERSION,
         defaultDurationMs: DEFAULT_DURATION_MS,
+        displayName: "Announcements",
         listSources: () => [CURRENT],
         providerId: "announcements",
         providerVersion: MODULE_VERSION,
+        async readPicture({ itemId, key }) {
+          const known = isId(itemId) && isId(key) && (await rotation.hasShown(itemId, key));
+          return known ? { url: (await pictures.address(key)).screenUrl } : null;
+        },
         async refresh({ at, itemId }) {
           const slide = isId(itemId) ? await rotation.find(itemId, new Date(at)) : null;
           return slide === null ? withdrawn(itemId) : resolution(slide);
@@ -130,11 +158,25 @@ export function createScreens(): Screens {
 }
 
 function resolution(slide: ScreenSlide): Resolution {
+  const { picture } = slide;
   return {
     availableUntil: slide.until?.toISOString() ?? null,
     itemId: slide.id,
     itemRevision: slide.revision,
-    variants: [{ audienceKey: null, payload: slide.words }],
+    label: slide.payload.title.trim(),
+    // Another picture is another id, so the id says which bytes these are for good.
+    pictures:
+      picture === null
+        ? []
+        : [
+            {
+              height: picture.height,
+              key: picture.id,
+              revision: picture.id,
+              width: picture.width,
+            },
+          ],
+    variants: [{ audienceKey: null, payload: slide.payload }],
   };
 }
 

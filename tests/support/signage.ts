@@ -22,6 +22,8 @@ export interface TestSignage {
   refresh(id: string): Promise<Resolution>;
 }
 
+const ID = /^[\w][\w.:-]{0,199}$/u;
+
 export function createTestSignage(): TestSignage {
   const told: string[] = [];
   let registration: SignageProviderRegistration | undefined;
@@ -33,15 +35,27 @@ export function createTestSignage(): TestSignage {
   };
   const checked = <Answer extends Resolution | null>(answer: Answer): Answer => {
     if (answer !== null) {
-      const { availableUntil, itemId, itemRevision, variants } = answer;
+      const { availableUntil, itemId, itemRevision, label, pictures = [], variants } = answer;
+      const { readPicture } = registered();
       const problems = [
-        /^[\w][\w.:-]{0,199}$/u.test(itemId) || "itemId",
+        ID.test(itemId) || "itemId",
         (itemRevision.length > 0 && itemRevision.length <= 128) || "itemRevision",
         availableUntil == null ||
           /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(availableUntil) ||
           "availableUntil",
         variants.filter((variant) => variant.audienceKey === null).length === 1 || "variants",
         JSON.stringify(variants).length <= 32 * 1024 || "payload",
+        label === undefined || (label.length > 0 && label.length <= 200) || "label",
+        (pictures.length <= 4 &&
+          pictures.every(
+            ({ height, key, revision, width }) =>
+              ID.test(key) &&
+              revision.length > 0 &&
+              revision.length <= 128 &&
+              [height, width].every((side) => Number.isInteger(side) && side > 0 && side <= 20_000),
+          ) &&
+          (pictures.length === 0 || typeof readPicture === "function")) ||
+          "pictures",
       ].filter((problem) => problem !== true);
       if (problems.length > 0) {
         throw new Error(`Signage would refuse this answer: ${problems.join(", ")}`);

@@ -21,6 +21,7 @@ export function Slide(props: {
   /** The address of its picture. Without one, whatever the reason, the words have the slide to
    * themselves. */
   readonly picture: string | undefined;
+  readonly onPictureError?: () => void;
   /** Shown faintly in place of a title that is not written yet. */
   readonly placeholder?: string;
 }): ReactElement {
@@ -66,14 +67,24 @@ export function Slide(props: {
   if (layout === "fill") {
     return (
       <div className="announcements-slide" data-layout="fill">
-        <img alt={title} className="announcements-slide__picture" src={picture} />
+        <img
+          alt={title}
+          className="announcements-slide__picture"
+          onError={props.onPictureError}
+          src={picture}
+        />
       </div>
     );
   }
   return (
     <div className="announcements-slide" data-layout={layout} ref={slide}>
       {picture === undefined ? undefined : (
-        <img alt="" className="announcements-slide__picture" src={picture} />
+        <img
+          alt=""
+          className="announcements-slide__picture"
+          onError={props.onPictureError}
+          src={picture}
+        />
       )}
       <div className="announcements-slide__words" ref={words}>
         {title !== "" ? (

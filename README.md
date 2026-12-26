@@ -21,7 +21,7 @@ publish it, change it, take it down and put it back. Work is saved as it is type
 permissions (read, write, publish).
 
 Where [Signage](https://github.com/ZayinSoftware/Signage) is installed, it can show the current
-announcements on screens: their words and the QR code of their link. Their pictures come next.
+announcements on screens: their words, their picture and the QR code of their link.
 
 - `src/shared` holds what an announcement is and the rules for it, used by the server and the browser alike.
 - `src/schema` and `drizzle` hold its tables and their migrations.

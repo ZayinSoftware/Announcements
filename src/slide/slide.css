@@ -1,7 +1,8 @@
 /*
  * The slide. Its colours are content, like a poster's, so they are written here and do not follow the
- * page's light or dark mode. Every size is a share of the slide's own width (cqw), times --fit, which
- * Slide.tsx lowers when the words would not fit.
+ * page's light or dark mode. Every size is a share of the slide's own width (cqw). Those of the words are
+ * times --large, which a screen of another shape sets, and --fit, which Slide.tsx lowers when the words
+ * would not fit.
  */
 .announcements-slide {
   align-items: center;
@@ -32,13 +33,13 @@
 
 .announcements-slide__words {
   display: grid;
-  gap: calc(2.2cqw * var(--fit, 1));
+  gap: calc(2.2cqw * var(--large, 1) * var(--fit, 1));
   margin-inline: 11cqw;
   overflow-wrap: anywhere;
 }
 
 .announcements-slide__title {
-  font-size: calc(6.4cqw * var(--fit, 1));
+  font-size: calc(6.4cqw * var(--large, 1) * var(--fit, 1));
   font-weight: 700;
   letter-spacing: -0.01em;
   line-height: 1.08;
@@ -50,26 +51,26 @@
 
 .announcements-slide__message {
   color: #e9e4f8;
-  font-size: calc(3.4cqw * var(--fit, 1));
+  font-size: calc(3.4cqw * var(--large, 1) * var(--fit, 1));
   white-space: pre-line;
 }
 
 .announcements-slide__link {
   align-items: center;
   display: flex;
-  font-size: calc(2.4cqw * var(--fit, 1));
+  font-size: calc(2.4cqw * var(--large, 1) * var(--fit, 1));
   font-weight: 500;
-  gap: 1.8cqw;
-  margin-top: calc(1cqw * var(--fit, 1));
+  gap: calc(1.8cqw * var(--large, 1));
+  margin-top: calc(1cqw * var(--large, 1) * var(--fit, 1));
 }
 
 /* The code keeps its size when the words shrink: a phone has to read it from across the room. */
 .announcements-slide__link svg {
   background: #fff;
-  border-radius: 0.8cqw;
+  border-radius: calc(0.8cqw * var(--large, 1));
   flex: none;
-  height: 12cqw;
-  width: 12cqw;
+  height: calc(12cqw * var(--large, 1));
+  width: calc(12cqw * var(--large, 1));
 }
 
 .announcements-slide__link path {
@@ -82,9 +83,9 @@
 }
 
 .announcements-slide[data-layout="beside"] .announcements-slide__title {
-  font-size: calc(6cqw * var(--fit, 1));
+  font-size: calc(6cqw * var(--large, 1) * var(--fit, 1));
 }
 
 .announcements-slide[data-layout="beside"] .announcements-slide__message {
-  font-size: calc(3cqw * var(--fit, 1));
+  font-size: calc(3cqw * var(--large, 1) * var(--fit, 1));
 }
