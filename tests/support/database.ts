@@ -130,6 +130,34 @@ function abiExecutor(postgres: PGlite): ModuleDatabaseExecutor {
 }
 
 /**
+ * An executor whose transactions see rows someone else added right after their first statement, as one
+ * that sees every commit does on a busy server. With one connection here nobody else can commit in the
+ * meantime, so the rows are added by the transaction itself, and go when it is undone.
+ */
+export function joined(
+  executor: ModuleDatabaseExecutor,
+  statements: readonly string[],
+): ModuleDatabaseExecutor {
+  return {
+    ...executor,
+    transaction: (run, options) =>
+      executor.transaction((transaction) => {
+        let waiting = statements;
+        const query = async (sent: ModuleDatabaseQuery) => {
+          const result = await transaction.query(sent);
+          const now = waiting;
+          waiting = [];
+          for (const text of now) {
+            await transaction.query({ text });
+          }
+          return result;
+        };
+        return run({ ...transaction, query: query as ModuleDatabaseTransaction["query"] });
+      }, options),
+  };
+}
+
+/**
  * An executor under which someone else commits a change right after the first statement of whatever
  * runs next, the way a busy server may: between two statements that do not share a transaction, or that
  * share one which sees every commit. A `repeatable read` transaction sees none, and here the change

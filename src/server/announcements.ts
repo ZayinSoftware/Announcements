@@ -153,9 +153,15 @@ export function createAnnouncements(
 
   /** The announcement, held until the transaction ends, or a refusal that it is not there. */
   async function lock(transaction: ModuleDrizzleTransaction, id: string): Promise<Stored> {
-    // Two statements: the second one sees what whoever held the lock before left behind.
-    await transaction.select({ id: items.id }).from(items).where(eq(items.id, id)).for("update");
-    const [found] = await withRevisions(transaction).where(eq(items.id, id));
+    // Two statements: the second one sees what whoever held the lock before left behind. It may also see
+    // an announcement that was only just created, which the first one did not find and so does not hold.
+    const held = await transaction
+      .select({ id: items.id })
+      .from(items)
+      .where(eq(items.id, id))
+      .for("update");
+    const [found] =
+      held.length === 0 ? [] : await withRevisions(transaction).where(eq(items.id, id));
     if (found === undefined) {
       throw new AnnouncementsError("ANNOUNCEMENTS_NOT_FOUND");
     }
