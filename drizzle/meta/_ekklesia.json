@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "moduleId": "announcements",
+  "entries": [
+    {
+      "tag": "0000_initial",
+      "destructive": {
+        "mode": "none"
+      }
+    }
+  ]
+}

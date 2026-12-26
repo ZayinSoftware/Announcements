@@ -1,0 +1,78 @@
+{
+  "manifestVersion": 10,
+  "id": "announcements",
+  "name": "Announcements",
+  "description": "Announcements for a church: write one, choose when it shows, and publish it.",
+  "version": "0.1.0",
+  "compatibility": {
+    "platform": ">=0.2.12 <0.3.0",
+    "moduleSdk": ">=0.2.6 <0.3.0"
+  },
+  "database": {
+    "abi": 1
+  },
+  "capabilities": [
+    {
+      "id": "announcements.records",
+      "version": "1.0.0"
+    }
+  ],
+  "permissions": [
+    {
+      "id": "announcements.records.read",
+      "baseline": "restricted",
+      "description": "Read announcements records.",
+      "protection": "internal"
+    },
+    {
+      "id": "announcements.display.view",
+      "baseline": "restricted",
+      "description": "View the announcements full-screen display.",
+      "protection": "internal"
+    }
+  ],
+  "configuration": [
+    {
+      "key": "greeting",
+      "type": "string",
+      "default": "Hello",
+      "maxLength": 120,
+      "description": "Prefix this module puts in front of a record value."
+    }
+  ],
+  "contributions": [
+    {
+      "id": "announcements.summary-card",
+      "version": "1.0.0",
+      "capability": "announcements-host.summary-card",
+      "capabilityRange": "^1.0.0",
+      "artifact": "./dist/contributions/summary-card/index.js",
+      "description": "Renders this module's record summary inside a host module's own screen."
+    }
+  ],
+  "navigation": {
+    "icon": "clipboard-list",
+    "pages": [
+      {
+        "id": "records",
+        "label": "Records",
+        "path": "records"
+      },
+      {
+        "id": "about",
+        "label": "About",
+        "path": "about"
+      }
+    ]
+  },
+  "entrypoints": {
+    "server": "./dist/server/index.js",
+    "schema": "./dist/schema/index.js",
+    "migrations": "./drizzle",
+    "ui": "./dist/ui/index.js",
+    "display": {
+      "artifact": "./dist/display/index.js",
+      "permission": "announcements.display.view"
+    }
+  }
+}
