@@ -16,10 +16,9 @@ this repository must follow them, not restate them differently. Product directio
 its [`docs/product/`](https://github.com/ZayinSoftware/Ekklesia/tree/main/docs/product): read it there
 and do not copy it here.
 
-**Only the starting files are here so far**, made from
-[Ekklesia-Module-Template](https://github.com/ZayinSoftware/Ekklesia-Module-Template). The records
-page, the About page, the display, the summary card, and the first migration are the template's
-example, to be replaced.
+What an announcement is and the rules it lives by are in
+[`docs/architecture/decisions`](docs/architecture/decisions/README.md). Read them before changing a table,
+a route, or who may do what. `README.md` says what is built and what is not.
 
 ## Rules for every change
 
@@ -30,8 +29,7 @@ example, to be replaced.
 - **The module reads nothing from its surroundings.** No environment variable, no database client,
   no object-storage configuration, no hardcoded Ekklesia URL, no socket of its own. Everything comes
   through the host's context.
-- **Migrations are forward-only.** Never edit a shipped migration. The template's example migration is
-  replaced, not extended, before the first release. A schema change is a new
+- **Migrations are forward-only.** Never edit a shipped migration. A schema change is a new
   generated migration with its entry in `drizzle/meta/_ekklesia.json`.
 - **The UI belongs inside the host.** Pages are declared in the manifest; no tab strip for them, no
   router, no `window.history`. Colours come from the shared design tokens. No browser-native

@@ -1,0 +1,188 @@
+import type { ModuleDatabaseExecutor } from "@ekklesia/module-database";
+import type {
+  ModuleHttpRouteRegistrar,
+  ModuleRouteDefinitionInput,
+  ModuleRouteHandlerContext,
+} from "@ekklesia/module-sdk";
+import type { AnnouncementList, PastAnnouncements } from "../shared/announcement.js";
+import { type AnnouncementContent, parseContent } from "../shared/content.js";
+import { dayInZone } from "../shared/dates.js";
+import { type Announcements, createAnnouncements, type Viewer } from "./announcements.js";
+import { AnnouncementsError, answer } from "./errors.js";
+import { readSettings } from "./settings.js";
+
+const PAST_PAGE_SIZE = 24;
+/** Room for every field at its longest, however it is escaped. */
+const MAX_BODY_BYTES = 16_384;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+type Context = ModuleRouteHandlerContext<ModuleDatabaseExecutor>;
+
+interface Call {
+  readonly announcements: Announcements;
+  readonly context: Context;
+  readonly request: Request;
+  readonly viewer: Viewer;
+}
+
+function invalidRequest(): AnnouncementsError {
+  return new AnnouncementsError("ANNOUNCEMENTS_INVALID_REQUEST");
+}
+
+function requireId(value: unknown): string {
+  if (typeof value !== "string" || !UUID.test(value)) {
+    throw invalidRequest();
+  }
+  return value;
+}
+
+/** A JSON object with exactly the named fields. */
+async function readBody<Field extends string>(
+  request: Request,
+  fields: readonly Field[],
+): Promise<Readonly<Record<Field, unknown>>> {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    throw invalidRequest();
+  }
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    throw invalidRequest();
+  }
+  const names = Object.keys(body);
+  if (names.length !== fields.length || !fields.every((field) => names.includes(field))) {
+    throw invalidRequest();
+  }
+  return body as Readonly<Record<Field, unknown>>;
+}
+
+function requireContent(value: unknown): AnnouncementContent {
+  const parsed = parseContent(value);
+  if ("invalidField" in parsed) {
+    throw invalidRequest();
+  }
+  return parsed.content;
+}
+
+function requireVersion(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
+    throw invalidRequest();
+  }
+  return value;
+}
+
+/**
+ * The module's own API. Reading needs `announcements.read`, working on drafts `announcements.write`,
+ * and everything that changes what people see `announcements.publish`; Ekklesia checks the route's
+ * permission before a handler runs.
+ *
+ * The two reading routes answer everyone who may read, and add the unpublished work only for someone
+ * who may write.
+ */
+export function registerRoutes(
+  http: ModuleHttpRouteRegistrar<ModuleDatabaseExecutor>,
+  now: () => Date,
+): void {
+  function route(
+    method: ModuleRouteDefinitionInput["method"],
+    path: ModuleRouteDefinitionInput["path"],
+    permission: "announcements.read" | "announcements.write" | "announcements.publish",
+    respond: (call: Call) => Promise<unknown>,
+  ): void {
+    http.route({
+      handler: (request, context) =>
+        answer(async () => {
+          const { timeZone } = readSettings(context.config);
+          const viewer: Viewer = {
+            maySeeDrafts:
+              permission !== "announcements.read" ||
+              (await context.authorization.check("announcements.write")),
+            today: dayInZone(now(), timeZone),
+          };
+          const announcements = createAnnouncements(context.services.database, now);
+          return Response.json(await respond({ announcements, context, request, viewer }));
+        }),
+      maxBodyBytes: method === "GET" ? 0 : MAX_BODY_BYTES,
+      method,
+      path,
+      permission,
+    });
+  }
+
+  const idOf = (call: Call) => requireId(call.context.params.id);
+
+  route("GET", "/items", "announcements.read", async (call): Promise<AnnouncementList> => {
+    const [announcements, pastCount] = await Promise.all([
+      call.announcements.list(call.viewer),
+      call.announcements.countPast(call.viewer.today),
+    ]);
+    return {
+      announcements,
+      pastCount,
+      today: call.viewer.today,
+      ...readSettings(call.context.config),
+    };
+  });
+
+  route("GET", "/past", "announcements.read", (call): Promise<PastAnnouncements> => {
+    const offset = new URL(call.request.url).searchParams.get("offset") ?? "0";
+    if (!/^\d{1,6}$/u.test(offset)) {
+      throw invalidRequest();
+    }
+    return call.announcements.past(call.viewer, { limit: PAST_PAGE_SIZE, offset: Number(offset) });
+  });
+
+  route("GET", "/items/:id", "announcements.read", async (call) => ({
+    announcement: await call.announcements.find(call.viewer, idOf(call)),
+    today: call.viewer.today,
+    ...readSettings(call.context.config),
+  }));
+
+  route("POST", "/items", "announcements.write", async (call) => {
+    const body = await readBody(call.request, ["id", "content"]);
+    return call.announcements.create(call.viewer, requireId(body.id), requireContent(body.content));
+  });
+
+  route("PUT", "/items/:id/draft", "announcements.write", async (call) => {
+    const body = await readBody(call.request, ["version", "content"]);
+    return call.announcements.saveDraft(
+      call.viewer,
+      idOf(call),
+      requireVersion(body.version),
+      requireContent(body.content),
+    );
+  });
+
+  route("POST", "/items/:id/discard", "announcements.write", async (call) => {
+    const body = await readBody(call.request, ["version"]);
+    return call.announcements.discardDraft(call.viewer, idOf(call), requireVersion(body.version));
+  });
+
+  route("POST", "/items/:id/duplicate", "announcements.write", async (call) => {
+    const body = await readBody(call.request, ["id"]);
+    return call.announcements.duplicate(call.viewer, idOf(call), requireId(body.id));
+  });
+
+  route("POST", "/items/:id/ready", "announcements.write", async (call) => {
+    const body = await readBody(call.request, ["ready"]);
+    if (typeof body.ready !== "boolean") {
+      throw invalidRequest();
+    }
+    return call.announcements.markReady(call.viewer, idOf(call), body.ready);
+  });
+
+  route("POST", "/items/:id/publish", "announcements.publish", async (call) => {
+    const body = await readBody(call.request, ["version"]);
+    return call.announcements.publish(call.viewer, idOf(call), requireVersion(body.version));
+  });
+
+  route("POST", "/items/:id/take-down", "announcements.publish", (call) =>
+    call.announcements.takeDown(call.viewer, idOf(call)),
+  );
+
+  route("POST", "/items/:id/put-back", "announcements.publish", (call) =>
+    call.announcements.putBack(call.viewer, idOf(call)),
+  );
+}

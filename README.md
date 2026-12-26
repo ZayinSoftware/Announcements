@@ -1,7 +1,7 @@
 # Announcements
 
 > [!WARNING]
-> **Announcements is a pre-release module for Ekklesia, under active development.** It has no release yet and does nothing useful yet. Do not install it for real use.
+> **Announcements is a pre-release module for Ekklesia, under active development.** It has no release yet and no screens yet. Do not install it for real use.
 >
 > **Security issues:** please report them privately; see [SECURITY.md](SECURITY.md). Do not open public issues for vulnerabilities.
 
@@ -16,10 +16,14 @@ module package.
 
 ## Status
 
-Only the starting files are here, made from the
-[module template](https://github.com/ZayinSoftware/Ekklesia-Module-Template). The screens, the table,
-the route, and the contribution are still the template's example, and are replaced as Announcements is
-built.
+The server side is here: drafts, publishing, scheduling by the church's own calendar days, taking down and
+putting back, and three permissions (read, write, publish). The Dashboard page, pictures, and showing
+announcements on screens through [Signage](https://github.com/ZayinSoftware/Signage) come next.
+
+- `src/shared` holds what an announcement is and the rules for it, used by the server and the browser alike.
+- `src/schema` and `drizzle` hold its tables and their migrations.
+- `src/server` holds the API and what each request may change.
+- [`docs/architecture/decisions`](docs/architecture/decisions/README.md) says why it works this way.
 
 ## Commands
 
@@ -29,8 +33,8 @@ and **pnpm** at the version `packageManager` pins, through Corepack.
 ```bash
 pnpm install --frozen-lockfile
 pnpm lint        # Biome, with this repository's biome.json
-pnpm typecheck   # the server, browser, and browser-test projects
-pnpm test        # Vitest
+pnpm typecheck   # the server and browser projects
+pnpm test        # Vitest, with a real PostgreSQL inside the test process (PGlite)
 pnpm build       # tsc, then the module UI build of every declared artifact
 pnpm validate    # after build: the built module and its migrations, as Ekklesia reads them
 pnpm verify      # all five, in that order
@@ -49,8 +53,9 @@ new module trips over. Ekklesia refuses a package whose files disagree about its
 
 ## What is not here yet
 
-- **An integration job.** Unit tests passing is not evidence that a browser or a real database behaves.
-  Signage's `ci/integration.sh` is the worked example.
+- **An integration job.** The tests run the module's own SQL on PostgreSQL, over one connection and without
+  Ekklesia around it. They say nothing about a browser, an installation, or two people saving at the same
+  moment. Signage's `ci/integration.sh` is the worked example.
 - **A release workflow.** Signage's `Release Signage` workflow is the worked example.
 
 ## License
