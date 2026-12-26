@@ -7,7 +7,7 @@ import type {
   PastAnnouncements,
 } from "../src/shared/announcement.js";
 import { type AnnouncementContent, EMPTY_CONTENT } from "../src/shared/content.js";
-import { createTestDatabase, type TestDatabase } from "./support/database.js";
+import { createTestDatabase, interrupted, type TestDatabase } from "./support/database.js";
 import { type Role, type Send, startModule } from "./support/module.js";
 
 /**
@@ -377,6 +377,49 @@ describe("the list", () => {
     expect((await send("reader", "GET", "/past?offset=-1")).status).toBe(400);
   });
 
+  it("puts what ran out and what was taken down in one order, by the church's clock", async () => {
+    // The clocks go forward on March 14, so that day begins at 06:00 UTC and ends at 05:00.
+    vi.setSystemTime(new Date("2027-03-01T18:00:00Z"));
+    const ranOut = await published({ showUntil: "2027-03-13", title: "Ran out on the 13th" });
+    const alsoRanOut = await published({ showUntil: "2027-03-14", title: "Ran out on the 14th" });
+    const takenDownAt = async (instant: string) => {
+      const { id } = await published({ title: `Taken down ${instant}` });
+      vi.setSystemTime(new Date(instant));
+      expect((await act("publisher", id, "take-down")).status).toBe(200);
+      vi.setSystemTime(new Date("2027-03-01T19:00:00Z"));
+      return id;
+    };
+    // A minute before and after the church's midnight. Both are on the 14th in UTC.
+    const before = await takenDownAt("2027-03-14T05:59:00Z");
+    const after = await takenDownAt("2027-03-14T06:01:00Z");
+    // The same around the next midnight, an hour earlier in UTC.
+    const beforeNext = await takenDownAt("2027-03-15T04:59:00Z");
+    const afterNext = await takenDownAt("2027-03-15T05:01:00Z");
+
+    vi.setSystemTime(new Date("2027-03-20T18:00:00Z"));
+    const { body } = await send<PastAnnouncements>("reader", "GET", "/past");
+    expect(body.announcements.map(({ id }) => id)).toEqual([
+      afterNext,
+      alsoRanOut.id,
+      beforeNext,
+      after,
+      ranOut.id,
+      before,
+    ]);
+  });
+
+  it("reads the past in a time zone that PostgreSQL would read the other way round", async () => {
+    const ranOut = await published({ showUntil: "2027-01-06" });
+    const { id } = await published();
+    // Half past midnight on January 7, five hours east of London.
+    vi.setSystemTime(new Date("2027-01-06T19:30:00Z"));
+    await act("publisher", id, "take-down");
+    vi.setSystemTime(new Date("2027-01-10T18:00:00Z"));
+    const east = await startModule(database.executor, { timezone: "+05:00" });
+    const { body } = await east<PastAnnouncements>("reader", "GET", "/past");
+    expect(body.announcements.map((announcement) => announcement.id)).toEqual([id, ranOut.id]);
+  });
+
   it("uses the time zone from Settings, and says so when it does not know it", async () => {
     vi.setSystemTime(new Date("2027-01-06T20:00:00Z"));
     const elsewhere = await startModule(database.executor, { timezone: "Asia/Kolkata" });
@@ -436,5 +479,56 @@ describe("a request that is not valid", () => {
   it("is told apart from an announcement that is not there", async () => {
     const answer = await publish(randomUUID(), 1);
     expect(answer).toMatchObject({ body: { code: "ANNOUNCEMENTS_NOT_FOUND" }, status: 404 });
+  });
+});
+
+describe("reading while someone else changes something", () => {
+  /** The module as a reader meets it when `commit` lands in the middle of their request. */
+  const reading = (commit: () => Promise<{ readonly status: number }>) =>
+    startModule(
+      interrupted(database.executor, async () => {
+        expect((await commit()).status).toBe(200);
+      }),
+    );
+
+  it("never pairs an announcement's words with another version of it", async () => {
+    const { id, work } = await draft({ message: "First words" });
+    const duringSave = await reading(() => save(id, work?.version, { message: "Second words" }));
+    const { body } = await duringSave<{ announcement: Announcement }>(
+      "writer",
+      "GET",
+      `/items/${id}`,
+    );
+    expect(body.announcement.work).toMatchObject({
+      draft: { message: "First words" },
+      version: work?.version,
+    });
+
+    const duringPublish = await reading(() => publish(id, 2));
+    const found = await duringPublish<{ announcement: Announcement }>(
+      "writer",
+      "GET",
+      `/items/${id}`,
+    );
+    expect(found.body.announcement).toMatchObject({
+      published: null,
+      status: "draft",
+      work: { draft: { message: "Second words" }, version: 2 },
+    });
+  });
+
+  it("counts an announcement as current or past, never both and never neither", async () => {
+    const { id } = await published();
+    const during = await reading(() => act("publisher", id, "take-down"));
+    const { body } = await during<AnnouncementList>("reader", "GET", "/items");
+    expect(body.announcements.length + body.pastCount).toBe(1);
+  });
+
+  it("gives a page of the past that belongs to its total", async () => {
+    const { id } = await published();
+    await act("publisher", id, "take-down");
+    const during = await reading(() => act("publisher", id, "put-back"));
+    const { body } = await during<PastAnnouncements>("reader", "GET", "/past");
+    expect(body).toMatchObject({ announcements: [{ id, status: "past" }], total: 1 });
   });
 });

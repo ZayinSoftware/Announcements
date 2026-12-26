@@ -5,24 +5,13 @@ import {
   type ModuleDrizzleTransaction,
   moduleDrizzle,
 } from "@ekklesia/module-database/drizzle";
-import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  gte,
-  inArray,
-  isNotNull,
-  isNull,
-  lt,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { items, revisions } from "../schema/tables.js";
 import type { Announcement } from "../shared/announcement.js";
 import { publishedStatus } from "../shared/announcement.js";
 import { type AnnouncementContent, publishProblems, sameContent } from "../shared/content.js";
+import { dayAfter, dayInZone } from "../shared/dates.js";
 import { AnnouncementsError } from "./errors.js";
 
 /**
@@ -35,13 +24,15 @@ import { AnnouncementsError } from "./errors.js";
  * written and the refusal carries the announcement as it is now.
  */
 export interface Announcements {
-  /** Everything but the past ones, for the list. */
-  list(viewer: Viewer): Promise<readonly Announcement[]>;
+  /** Everything but the past ones, and how many of those there are. */
+  list(
+    viewer: Viewer,
+  ): Promise<{ readonly announcements: readonly Announcement[]; readonly pastCount: number }>;
+  /** The past ones, the last to end first. */
   past(
     viewer: Viewer,
     page: { readonly offset: number; readonly limit: number },
   ): Promise<{ readonly announcements: readonly Announcement[]; readonly total: number }>;
-  countPast(today: string): Promise<number>;
   find(viewer: Viewer, id: string): Promise<Announcement>;
   /** Starts a draft under an id the caller chose, so asking twice makes one announcement. */
   create(viewer: Viewer, id: string, content: AnnouncementContent): Promise<Announcement>;
@@ -63,10 +54,11 @@ export interface Announcements {
   putBack(viewer: Viewer, id: string): Promise<Announcement>;
 }
 
-/** Who is asking, as far as an answer depends on it, and what day it is for them. */
+/** Who is asking, as far as an answer depends on it, and the church's day and time zone. */
 export interface Viewer {
   readonly maySeeDrafts: boolean;
   readonly today: string;
+  readonly timeZone: string;
 }
 
 type Database = ModuleDrizzleDatabase | ModuleDrizzleTransaction;
@@ -76,9 +68,12 @@ type RevisionRow = typeof revisions.$inferSelect;
 /** An announcement with the revisions that still matter. */
 interface Stored {
   readonly item: ItemRow;
-  readonly draft: RevisionRow | undefined;
-  readonly published: RevisionRow | undefined;
+  readonly draft: RevisionRow | null;
+  readonly published: RevisionRow | null;
 }
+
+const draft = alias(revisions, "draft");
+const published = alias(revisions, "published");
 
 function contentOf(row: RevisionRow): AnnouncementContent {
   return {
@@ -99,15 +94,15 @@ function toAnnouncement(viewer: Viewer, stored: Stored): Announcement {
   const { draft, item, published } = stored;
   return {
     id: item.id,
-    published: published === undefined ? null : contentOf(published),
+    published: published === null ? null : contentOf(published),
     status:
-      published === undefined
+      published === null
         ? "draft"
         : publishedStatus(published, item.takenDownAt !== null, viewer.today),
     takenDownAt: item.takenDownAt?.toISOString() ?? null,
     work: viewer.maySeeDrafts
       ? {
-          draft: draft === undefined ? null : contentOf(draft),
+          draft: draft === null ? null : contentOf(draft),
           editedAt: item.editedAt.toISOString(),
           ready: item.readyAt !== null,
           version: item.version,
@@ -116,49 +111,55 @@ function toAnnouncement(viewer: Viewer, stored: Stored): Announcement {
   };
 }
 
+/**
+ * When a past announcement ended, as text whose order is time order: the church's day, then the moment
+ * in it. One that ran out ended as the day after its last one began, before anything taken down on it.
+ */
+function endOf(
+  end: { readonly showUntil: string | null; readonly takenDownAt: Date | null },
+  timeZone: string,
+): string {
+  const ranOut = end.showUntil === null ? undefined : dayAfter(end.showUntil);
+  if (end.takenDownAt !== null) {
+    const day = dayInZone(end.takenDownAt, timeZone);
+    if (ranOut === undefined || day < ranOut) {
+      return `${day} ${end.takenDownAt.toISOString()}`;
+    }
+  }
+  return ranOut ?? "";
+}
+
 export function createAnnouncements(
   executor: ModuleDatabaseExecutor,
   now: () => Date,
 ): Announcements {
   const database = moduleDrizzle(executor);
+  // Every statement in one of these sees the same moment, however many people are saving meanwhile.
+  const snapshot = moduleDrizzle({
+    ...executor,
+    transaction: (run) =>
+      executor.transaction(run, { isolation: "repeatable read", readOnly: true }),
+  });
 
-  async function withRevisions(source: Database, rows: readonly ItemRow[]): Promise<Stored[]> {
-    if (rows.length === 0) {
-      return [];
-    }
-    const found = await source
-      .select()
-      .from(revisions)
-      .where(
-        and(
-          inArray(
-            revisions.itemId,
-            rows.map((row) => row.id),
-          ),
-          inArray(revisions.state, ["draft", "published"]),
-        ),
-      );
-    const byItem = new Map<string, { draft?: RevisionRow; published?: RevisionRow }>();
-    for (const revision of found) {
-      const entry = byItem.get(revision.itemId) ?? {};
-      entry[revision.state === "draft" ? "draft" : "published"] = revision;
-      byItem.set(revision.itemId, entry);
-    }
-    return rows.flatMap((item) => {
-      const entry = byItem.get(item.id);
-      // Deleted between the two reads: there is nothing left to show.
-      return entry === undefined ? [] : [{ draft: entry.draft, item, published: entry.published }];
-    });
+  /** Announcements with their revisions, in one statement: what an announcement says and its version
+   * always belong together. */
+  function withRevisions(source: Database) {
+    return source
+      .select({ draft, item: items, published })
+      .from(items)
+      .leftJoin(draft, and(eq(draft.itemId, items.id), eq(draft.state, "draft")))
+      .leftJoin(published, and(eq(published.itemId, items.id), eq(published.state, "published")));
   }
 
   /** The announcement, held until the transaction ends, or a refusal that it is not there. */
   async function lock(transaction: ModuleDrizzleTransaction, id: string): Promise<Stored> {
-    const rows = await transaction.select().from(items).where(eq(items.id, id)).for("update");
-    const [stored] = await withRevisions(transaction, rows);
-    if (stored === undefined) {
+    // Two statements: the second one sees what whoever held the lock before left behind.
+    await transaction.select({ id: items.id }).from(items).where(eq(items.id, id)).for("update");
+    const [found] = await withRevisions(transaction).where(eq(items.id, id));
+    if (found === undefined) {
       throw new AnnouncementsError("ANNOUNCEMENTS_NOT_FOUND");
     }
-    return stored;
+    return found;
   }
 
   async function lockAtVersion(
@@ -189,13 +190,12 @@ export function createAnnouncements(
   }
 
   async function read(source: Database, viewer: Viewer, id: string): Promise<Announcement> {
-    const rows = await source.select().from(items).where(eq(items.id, id));
-    const [stored] = await withRevisions(source, rows);
+    const [found] = await withRevisions(source).where(eq(items.id, id));
     // Someone who may not see drafts is told a draft is not there, not that they may not see it.
-    if (stored === undefined || (stored.published === undefined && !viewer.maySeeDrafts)) {
+    if (found === undefined || (found.published === null && !viewer.maySeeDrafts)) {
       throw new AnnouncementsError("ANNOUNCEMENTS_NOT_FOUND");
     }
-    return toAnnouncement(viewer, stored);
+    return toAnnouncement(viewer, found);
   }
 
   async function insertDraft(
@@ -225,23 +225,11 @@ export function createAnnouncements(
     }
   }
 
-  const isPublished = eq(revisions.state, "published");
   /** Mirrors `publishedStatus` in SQL: down, or its last day is over. */
   const isPast = (today: string) =>
-    or(isNotNull(items.takenDownAt), lt(revisions.showUntil, today));
-
-  async function countPast(today: string): Promise<number> {
-    const [row] = await database
-      .select({ total: count() })
-      .from(items)
-      .innerJoin(revisions, and(eq(revisions.itemId, items.id), isPublished))
-      .where(isPast(today));
-    return row?.total ?? 0;
-  }
+    or(isNotNull(items.takenDownAt), lt(published.showUntil, today));
 
   return {
-    countPast,
-
     create(viewer, id, content) {
       return database.transaction(async (transaction) => {
         if (await insertDraft(transaction, id, content)) {
@@ -249,7 +237,7 @@ export function createAnnouncements(
         }
         // The same request again, because its first answer was lost: the announcement is there.
         const stored = await lock(transaction, id);
-        if (stored.draft === undefined || !sameContent(contentOf(stored.draft), content)) {
+        if (stored.draft === null || !sameContent(contentOf(stored.draft), content)) {
           throw changed(viewer, stored);
         }
         return toAnnouncement(viewer, stored);
@@ -259,11 +247,11 @@ export function createAnnouncements(
     discardDraft(viewer, id, version) {
       return database.transaction(async (transaction) => {
         const stored = await lockAtVersion(transaction, viewer, id, version);
-        if (stored.published === undefined) {
+        if (stored.published === null) {
           await transaction.delete(items).where(eq(items.id, id));
           return null;
         }
-        if (stored.draft !== undefined) {
+        if (stored.draft !== null) {
           await transaction.delete(revisions).where(eq(revisions.id, stored.draft.id));
           await updateItem(transaction, id, {
             editedAt: now(),
@@ -279,7 +267,7 @@ export function createAnnouncements(
       return database.transaction(async (transaction) => {
         const stored = await lock(transaction, id);
         const source = stored.draft ?? stored.published;
-        if (source === undefined) {
+        if (source === null) {
           throw new AnnouncementsError("ANNOUNCEMENTS_NOT_FOUND");
         }
         // A second request for the same copy finds the first one, whatever has been typed in it since.
@@ -296,43 +284,48 @@ export function createAnnouncements(
       return read(database, viewer, id);
     },
 
-    async list(viewer) {
-      // An announcement that was never published has no last day and was never taken down.
-      const rows = await database
-        .select({ item: items })
-        .from(items)
-        .leftJoin(revisions, and(eq(revisions.itemId, items.id), isPublished))
-        .where(
-          and(
-            isNull(items.takenDownAt),
-            or(isNull(revisions.showUntil), gte(revisions.showUntil, viewer.today)),
-          ),
-        )
-        .orderBy(asc(items.createdAt), asc(items.id));
-      const announcements = (
-        await withRevisions(
-          database,
-          rows.map((row) => row.item),
-        )
-      ).map((stored) => toAnnouncement(viewer, stored));
-      const having = (status: Announcement["status"]) =>
-        announcements.filter((announcement) => announcement.status === status);
-      return [
-        ...having("current"),
-        ...having("scheduled").sort((left, right) =>
-          compare(left.published?.showFrom ?? "", right.published?.showFrom ?? ""),
-        ),
-        ...(viewer.maySeeDrafts ? having("draft") : []).sort((left, right) =>
-          compare(right.work?.editedAt ?? "", left.work?.editedAt ?? ""),
-        ),
-      ];
+    list(viewer) {
+      return snapshot.transaction(async (transaction) => {
+        // An announcement that was never published has no last day and was never taken down.
+        const rows = await withRevisions(transaction)
+          .where(
+            and(
+              isNull(items.takenDownAt),
+              or(isNull(published.showUntil), gte(published.showUntil, viewer.today)),
+            ),
+          )
+          .orderBy(asc(items.createdAt), asc(items.id));
+        const [past] = await transaction
+          .select({ total: count() })
+          .from(items)
+          .innerJoin(
+            published,
+            and(eq(published.itemId, items.id), eq(published.state, "published")),
+          )
+          .where(isPast(viewer.today));
+        const found = rows.map((row) => toAnnouncement(viewer, row));
+        const having = (status: Announcement["status"]) =>
+          found.filter((announcement) => announcement.status === status);
+        return {
+          announcements: [
+            ...having("current"),
+            ...having("scheduled").sort((left, right) =>
+              compare(left.published?.showFrom ?? "", right.published?.showFrom ?? ""),
+            ),
+            ...(viewer.maySeeDrafts ? having("draft") : []).sort((left, right) =>
+              compare(right.work?.editedAt ?? "", left.work?.editedAt ?? ""),
+            ),
+          ],
+          pastCount: past?.total ?? 0,
+        };
+      });
     },
 
     markReady(viewer, id, ready) {
       return database.transaction(async (transaction) => {
         const stored = await lock(transaction, id);
         if (ready) {
-          if (stored.draft === undefined) {
+          if (stored.draft === null) {
             throw changed(viewer, stored);
           }
           refuseUnlessPublishable(contentOf(stored.draft), viewer.today);
@@ -345,37 +338,43 @@ export function createAnnouncements(
       });
     },
 
-    async past(viewer, page) {
-      const [rows, total] = await Promise.all([
-        database
-          .select({ item: items })
+    past(viewer, page) {
+      return snapshot.transaction(async (transaction) => {
+        // Put in order here and not by PostgreSQL. An announcement can end at the church's midnight,
+        // and the two do not agree on every time zone's name: to PostgreSQL "+05:00" is five hours
+        // west of London. Only the few columns the order depends on are read for all of them.
+        const ended = await transaction
+          .select({
+            id: items.id,
+            showUntil: published.showUntil,
+            takenDownAt: items.takenDownAt,
+          })
           .from(items)
-          .innerJoin(revisions, and(eq(revisions.itemId, items.id), isPublished))
-          .where(isPast(viewer.today))
-          .orderBy(
-            // When it ended: the day after its last day, or when it was taken down if that was sooner.
-            desc(sql`least(${items.takenDownAt}, (${revisions.showUntil} + 1)::timestamptz)`),
-            asc(items.id),
+          .innerJoin(
+            published,
+            and(eq(published.itemId, items.id), eq(published.state, "published")),
           )
-          .limit(page.limit)
-          .offset(page.offset),
-        countPast(viewer.today),
-      ]);
-      const stored = await withRevisions(
-        database,
-        rows.map((row) => row.item),
-      );
-      return { announcements: stored.map((entry) => toAnnouncement(viewer, entry)), total };
+          .where(isPast(viewer.today));
+        const ids = ended
+          .map(({ id, ...end }) => ({ id, end: endOf(end, viewer.timeZone) }))
+          .sort((left, right) => compare(right.end, left.end) || compare(left.id, right.id))
+          .slice(page.offset, page.offset + page.limit)
+          .map(({ id }) => id);
+        const rows =
+          ids.length === 0 ? [] : await withRevisions(transaction).where(inArray(items.id, ids));
+        const found = new Map(rows.map((row) => [row.item.id, toAnnouncement(viewer, row)]));
+        return { announcements: ids.flatMap((id) => found.get(id) ?? []), total: ended.length };
+      });
     },
 
     publish(viewer, id, version) {
       return database.transaction(async (transaction) => {
         const stored = await lockAtVersion(transaction, viewer, id, version);
-        if (stored.draft === undefined) {
+        if (stored.draft === null) {
           throw changed(viewer, stored);
         }
         refuseUnlessPublishable(contentOf(stored.draft), viewer.today);
-        if (stored.published !== undefined) {
+        if (stored.published !== null) {
           await transaction
             .update(revisions)
             .set({ state: "replaced" })
@@ -397,7 +396,7 @@ export function createAnnouncements(
     putBack(viewer, id) {
       return database.transaction(async (transaction) => {
         const stored = await lock(transaction, id);
-        if (stored.published === undefined) {
+        if (stored.published === null) {
           throw changed(viewer, stored);
         }
         if (stored.item.takenDownAt !== null) {
@@ -413,15 +412,14 @@ export function createAnnouncements(
         const stored = await lockAtVersion(transaction, viewer, id, version);
         const { draft, published } = stored;
         const before = draft ?? published;
-        if (before !== undefined && sameContent(contentOf(before), content)) {
+        if (before !== null && sameContent(contentOf(before), content)) {
           return toAnnouncement(viewer, stored);
         }
-        const backToPublished =
-          published !== undefined && sameContent(contentOf(published), content);
-        if (backToPublished && draft !== undefined) {
+        const backToPublished = published !== null && sameContent(contentOf(published), content);
+        if (backToPublished && draft !== null) {
           // Typed back to what is already published: there is nothing left to publish.
           await transaction.delete(revisions).where(eq(revisions.id, draft.id));
-        } else if (draft !== undefined) {
+        } else if (draft !== null) {
           await transaction.update(revisions).set(content).where(eq(revisions.id, draft.id));
         } else {
           await transaction
@@ -440,7 +438,7 @@ export function createAnnouncements(
     takeDown(viewer, id) {
       return database.transaction(async (transaction) => {
         const stored = await lock(transaction, id);
-        if (stored.published === undefined) {
+        if (stored.published === null) {
           throw changed(viewer, stored);
         }
         // Already past: it is off the screens, and when it ended stays true.

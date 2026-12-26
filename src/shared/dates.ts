@@ -14,16 +14,36 @@ export function isTimeZone(value: string): boolean {
   }
 }
 
-/** The calendar day an instant falls on in a time zone, as `YYYY-MM-DD`. */
-export function dayInZone(instant: Date, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-US", {
+/** Making a formatter is slow, and a list asks for one zone's day many times. */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function dayFormatter(timeZone: string): Intl.DateTimeFormat {
+  const known = formatters.get(timeZone);
+  if (known !== undefined) {
+    return known;
+  }
+  const formatter = new Intl.DateTimeFormat("en-US", {
     calendar: "gregory",
     day: "2-digit",
     month: "2-digit",
     numberingSystem: "latn",
     timeZone,
     year: "numeric",
-  }).formatToParts(instant);
+  });
+  formatters.set(timeZone, formatter);
+  return formatter;
+}
+
+/** The calendar day an instant falls on in a time zone, as `YYYY-MM-DD`. */
+export function dayInZone(instant: Date, timeZone: string): string {
+  const parts = dayFormatter(timeZone).formatToParts(instant);
   const part = (type: string) => parts.find((candidate) => candidate.type === type)?.value ?? "";
   return `${part("year").padStart(4, "0")}-${part("month")}-${part("day")}`;
+}
+
+/** The next day on the calendar. */
+export function dayAfter(day: string): string {
+  const next = new Date(`${day}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return next.toISOString().slice(0, 10);
 }

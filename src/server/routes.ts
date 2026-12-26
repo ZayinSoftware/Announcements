@@ -99,6 +99,7 @@ export function registerRoutes(
             maySeeDrafts:
               permission !== "announcements.read" ||
               (await context.authorization.check("announcements.write")),
+            timeZone,
             today: dayInZone(now(), timeZone),
           };
           const announcements = createAnnouncements(context.services.database, now);
@@ -113,18 +114,16 @@ export function registerRoutes(
 
   const idOf = (call: Call) => requireId(call.context.params.id);
 
-  route("GET", "/items", "announcements.read", async (call): Promise<AnnouncementList> => {
-    const [announcements, pastCount] = await Promise.all([
-      call.announcements.list(call.viewer),
-      call.announcements.countPast(call.viewer.today),
-    ]);
-    return {
-      announcements,
-      pastCount,
+  route(
+    "GET",
+    "/items",
+    "announcements.read",
+    async (call): Promise<AnnouncementList> => ({
+      ...(await call.announcements.list(call.viewer)),
       today: call.viewer.today,
       ...readSettings(call.context.config),
-    };
-  });
+    }),
+  );
 
   route("GET", "/past", "announcements.read", (call): Promise<PastAnnouncements> => {
     const offset = new URL(call.request.url).searchParams.get("offset") ?? "0";
