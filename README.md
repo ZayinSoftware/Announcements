@@ -48,8 +48,27 @@ pnpm verify      # all five, in that order
 pnpm package     # after a commit: the Module Package and its checksum, in build/module-package/
 ```
 
-CI runs exactly these, from a clean checkout, as two checks: `verify` and `package`. The package is for
-Linux on x86-64 with glibc, and has to be built on it.
+CI runs exactly these, from a clean checkout, as two checks: `verify` and `package`. A third,
+`integration`, uses the package that `package` built. The package is for Linux on x86-64 with glibc, and
+has to be built on it.
+
+## Testing inside Ekklesia
+
+```bash
+bash ci/package.sh
+bash ci/fetch-platform.sh
+bash ci/integration.sh   # needs Docker; about 10 minutes
+```
+
+This installs the real package into the Ekklesia release `ci/platform.env` names, with a disposable
+PostgreSQL and object store, and runs that release's own deployment test on it. Announcements' checks,
+`ci/announcements-in-ekklesia.mjs`, run at the end of its browser test. The first time they write an
+announcement in the editor, give it a picture and publish it. After a restart, new containers, disabling
+and enabling, and a reinstallation, they must find the same words and the same picture again, in a large
+window and on a phone in the dark.
+
+Two things are not covered: two people saving at the same moment, and announcements on a screen, which
+need Signage installed beside this module.
 
 ## Rules the host enforces
 
@@ -61,9 +80,6 @@ new module trips over. Ekklesia refuses a package whose files disagree about its
 
 ## What is not here yet
 
-- **An integration job.** The tests run the module's own SQL on PostgreSQL, over one connection and without
-  Ekklesia around it. The page is tested in happy-dom, which draws nothing. They say nothing about how it
-  looks, an installation, or two people saving at the same moment. Signage's `ci/integration.sh` is the worked example.
 - **A release workflow.** Signage's `Release Signage` workflow is the worked example. It also publishes the
   source of the picture library's native code, which this module needs too.
 

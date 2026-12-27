@@ -42,8 +42,10 @@ a route, or who may do what. `README.md` says what is built and what is not.
 
 - One branch per pull request, from an up-to-date `main`. Do not push to `main`, and do not create or
   push a release tag.
-- `main` merges only through its merge queue, after the maintainer's approval. Agents do not merge, do
-  not add a pull request to the queue, and do not turn on auto-merge.
+- `main` merges only through its merge queue, after the maintainer's approval. Agents do not merge. An
+  agent may add its own pull request to the queue when the maintainer has approved its latest commit,
+  every required check passed on it, no review finding is open, nobody asked to hold it, and it has been
+  read against everything merged since it last took `main`. Never use a bypass or jump the queue.
 - A change that needs a platform contract change is two pull requests: Ekklesia first, then here.
   Do not copy platform logic in to avoid that.
 - Something wrong that is outside the task gets an issue in the repository it belongs to, with the
@@ -57,7 +59,9 @@ a route, or who may do what. `README.md` says what is built and what is not.
 pnpm install --frozen-lockfile
 pnpm verify
 pnpm package                # needs a commit; writes build/module-package/
+bash ci/fetch-platform.sh && bash ci/integration.sh     # needs Docker and the package
 ```
 
-A passing unit test is not evidence that a browser or database behaviour works. This repository
-has no integration job yet; `README.md` says what to add before relying on one.
+A passing unit test is not evidence that a browser or database behaviour works. The integration test
+uses the module in a real Ekklesia, in a real browser; `README.md` says what it covers and what it does
+not.
