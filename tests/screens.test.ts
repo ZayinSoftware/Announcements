@@ -59,8 +59,13 @@ async function publish(id: string, version: number) {
   expect(answer.status).toBe(200);
 }
 
-async function save(id: string, version: number, title: string) {
-  const content = { ...EMPTY_CONTENT, title };
+async function save(
+  id: string,
+  version: number,
+  title: string,
+  fields: Partial<AnnouncementContent> = {},
+) {
+  const content = { ...EMPTY_CONTENT, title, ...fields };
   const answer = await send("writer", "PUT", `/items/${id}/draft`, { content, version });
   expect(answer.status).toBe(200);
 }
@@ -283,8 +288,8 @@ describe("a slide", () => {
 });
 
 describe("a slide's picture", () => {
-  const find = (itemId: string, key: string) =>
-    signage.registration?.readPicture({ itemId, key, revision: key });
+  const find = (itemId: string, key: string, revision = key) =>
+    signage.registration?.readPicture({ itemId, key, revision });
 
   it("is named with its size, and has an address only when Signage asks for one", async () => {
     const picture = await uploaded(90, 60);
@@ -305,11 +310,21 @@ describe("a slide's picture", () => {
     });
   });
 
+  it("has no address for a version of it that never was", async () => {
+    const [first, second] = [await uploaded(), await uploaded()];
+    const id = await published("Baptism Sunday", { pictureId: first });
+    await save(id, 2, "Baptism Sunday", { pictureId: second });
+    await publish(id, 3);
+    // Both were shown with it, but neither is a version of the other.
+    expect(await find(id, first, second)).toBeNull();
+    expect(await find(id, first, "1")).toBeNull();
+    expect(await find(id, first)).toMatchObject({ url: expect.any(String) as string });
+  });
+
   it("can be asked for after its slide is over, but not before it was published", async () => {
     const [first, second] = [await uploaded(), await uploaded()];
     const id = await published("Baptism Sunday", { pictureId: first });
-    const content = { ...EMPTY_CONTENT, pictureId: second, title: "Baptism Sunday" };
-    await send("writer", "PUT", `/items/${id}/draft`, { content, version: 2 });
+    await save(id, 2, "Baptism Sunday", { pictureId: second });
     expect(await find(id, second)).toBeNull();
 
     await publish(id, 3);
