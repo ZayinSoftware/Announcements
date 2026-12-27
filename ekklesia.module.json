@@ -2,7 +2,7 @@
   "manifestVersion": 10,
   "id": "announcements",
   "name": "Announcements",
-  "description": "Announcements for a church: write one, choose when it shows, and publish it.",
+  "description": "Write announcements and choose when they show.",
   "version": "0.1.0",
   "compatibility": {
     "platform": ">=0.2.12 <0.3.0",
