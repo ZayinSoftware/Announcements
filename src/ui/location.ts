@@ -11,8 +11,7 @@ import { useCallback, useSyncExternalStore } from "react";
  *
  * The list is the root. `items` is the one page the manifest declares, and an announcement lies beneath
  * it, because the host opens nothing beneath a root (Ekklesia #340). On its own `items` starts a new
- * announcement, which gets its id and its address before anything is written: the host moves the focus
- * when an address changes, and that must not happen to someone who is typing (Ekklesia #372).
+ * announcement, which gets its id and its address before anything is written, and keeps both.
  */
 export const LIST_PATH = "";
 export const WRITE_PATH = "items";

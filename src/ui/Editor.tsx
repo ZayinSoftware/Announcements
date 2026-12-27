@@ -1,4 +1,4 @@
-import { Button, Field, InlineNotice, Panel, TextInput } from "@ekklesia/ui";
+import { Button, Field, InlineNotice, Panel, TextArea, TextInput } from "@ekklesia/ui";
 import { type ReactElement, type ReactNode, useRef, useState, useSyncExternalStore } from "react";
 import type { Announcement, Picture } from "../shared/announcement.js";
 import {
@@ -354,13 +354,11 @@ function Fields(props: {
       </Field>
       <Field label="Message" {...hint(roomLeft(content.message, CONTENT_LIMITS.message))}>
         {(control) => (
-          <textarea
+          <TextArea
             {...control}
-            className="ek-control ek-focusable announcements-message"
             maxLength={CONTENT_LIMITS.message}
             name="message"
             onChange={(event) => onEdit({ message: fitLines(cleanText(event.target.value)) })}
-            rows={4}
             value={content.message}
           />
         )}
