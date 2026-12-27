@@ -188,9 +188,12 @@ async function choosePicture() {
   })()`);
 }
 
+/** Starts at "Write" in the sidebar, which gives a new announcement its own address. */
 async function writeAnnouncement() {
   await goTo("/announcements");
-  await press("New");
+  const write = `document.querySelector('[data-testid="select-announcements-items"]')`;
+  await until(write, "the sidebar shows Write");
+  await evaluate(`${write}.click()`);
   await type('[name="title"]', TITLE);
   await type('[name="message"]', MESSAGE);
   await choosePicture();
@@ -199,8 +202,17 @@ async function writeAnnouncement() {
     "the picture is stored, and shows from storage",
   );
   await until(`${find(".announcements-saving")}?.textContent === "Saved"`, "the draft is saved");
+  await page.send("Page.reload");
+  await until(
+    `performance.getEntriesByType("navigation")[0].type === "reload" &&
+      ${find('[name="title"]')}?.value === ${JSON.stringify(TITLE)}`,
+    "a refresh comes back to the same draft",
+  );
   await press("Publish");
-  await until(`!${button("Publish")} && !${button("Publish changes")}`, "it is published");
+  await until(
+    `${find(".announcements-state")}?.textContent.includes("Current")`,
+    "it is published, and current",
+  );
 }
 
 await page.send("Page.enable");

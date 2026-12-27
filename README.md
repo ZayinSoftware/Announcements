@@ -63,7 +63,7 @@ bash ci/integration.sh   # needs Docker; about 10 minutes
 This installs the real package into the Ekklesia release `ci/platform.env` names, with a disposable
 PostgreSQL and object store, and runs that release's own deployment test on it. Announcements' checks,
 `ci/announcements-in-ekklesia.mjs`, run at the end of its browser test. The first time they write an
-announcement in the editor, give it a picture and publish it. After a restart, new containers, disabling
+announcement, give it a picture, refresh the page and publish it. After a restart, new containers, disabling
 and enabling, and a reinstallation, they must find the same words and the same picture again, in a large
 window and on a phone in the dark.
 

@@ -50,6 +50,16 @@ sed -i "\\#^$marker#,\$d" "$browser_script"
 printf '%s\nawait import("data:text/javascript;base64,%s");\n' \
   "$marker" "$(base64 -w0 "$root/ci/announcements-in-ekklesia.mjs")" >>"$browser_script"
 
+# That script also expects a page's address to stay as the manifest declares it. "Write" starts a new
+# announcement there, which gets an address of its own beneath the page
+# (docs/architecture/decisions/0002), so these five checks have to expect that one
+# (ZayinSoftware/Ekklesia#386). What else they check stays.
+sed -i -E \
+  's/location\.pathname === \$\{JSON\.stringify\((pagePath\(first\)|here)\)\}/location.pathname.startsWith(${JSON.stringify(`${\1}\/new\/`)})/' \
+  "$browser_script"
+[[ "$(grep -cE 'location\.pathname\.startsWith\(.*\/new\/' "$browser_script")" == 5 ]] ||
+  fail "Ekklesia $version checks the address of a page differently. Read ZayinSoftware/Ekklesia#386."
+
 cd "$platform"
 EKKLESIA_SMOKE_PLATFORM_VERSION="$version" \
   EKKLESIA_SMOKE_TOPOLOGY=split \
