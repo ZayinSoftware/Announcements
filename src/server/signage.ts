@@ -124,8 +124,10 @@ export function createScreens(): Screens {
         listSources: () => [CURRENT],
         providerId: "announcements",
         providerVersion: MODULE_VERSION,
-        async readPicture({ itemId, key }) {
-          const known = isId(itemId) && isId(key) && (await rotation.hasShown(itemId, key));
+        async readPicture({ itemId, key, revision }) {
+          // A picture's one revision is its id (see `resolution`). Any other names bytes that never were.
+          const known =
+            revision === key && isId(itemId) && isId(key) && (await rotation.hasShown(itemId, key));
           return known ? { url: (await pictures.address(key)).screenUrl } : null;
         },
         async refresh({ at, itemId }) {
