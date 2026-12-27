@@ -43,9 +43,23 @@
       "description": "IANA time zone this installation's announcement dates are in."
     }
   ],
+  "navigation": {
+    "icon": "megaphone",
+    "landingLabel": "All",
+    "landingIcon": "layout-grid",
+    "pages": [
+      {
+        "id": "items",
+        "label": "Write",
+        "icon": "file-text",
+        "path": "items"
+      }
+    ]
+  },
   "entrypoints": {
     "server": "./dist/server/index.js",
     "schema": "./dist/schema/index.js",
-    "migrations": "./drizzle"
+    "migrations": "./drizzle",
+    "ui": "./dist/ui/index.js"
   }
 }

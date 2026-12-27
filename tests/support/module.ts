@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import path from "node:path";
 import type { ModuleDatabaseExecutor } from "@ekklesia/module-database";
 import {
   ANONYMOUS_PRINCIPAL,
@@ -35,7 +36,7 @@ export type Send = <Body>(
 export async function readManifest() {
   return parseModuleManifest(
     JSON.parse(
-      await readFile(new URL("../../ekklesia.module.json", import.meta.url), "utf8"),
+      await readFile(path.join(import.meta.dirname, "../../ekklesia.module.json"), "utf8"),
     ) as unknown,
   );
 }
@@ -98,15 +99,15 @@ export async function startModule(
     return held;
   };
 
-  return async (role, method, path, body) => {
-    const url = new URL(path, "http://module.invalid");
+  return async (role, method, address, body) => {
+    const url = new URL(address, "http://module.invalid");
     const segments = url.pathname.split("/");
     const found = routes
       .filter((route) => route.method === method)
       .map((route) => ({ params: matchPath(route.path.split("/"), segments), route }))
       .find((candidate) => candidate.params !== undefined);
     if (found?.params === undefined) {
-      throw new Error(`Announcements has no route for ${method} ${path}.`);
+      throw new Error(`Announcements has no route for ${method} ${address}.`);
     }
     const held = holdings(role);
     if (!(found.route.permission in held)) {

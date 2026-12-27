@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import path from "node:path";
 import type {
   ModuleDatabaseExecutor,
   ModuleDatabaseParameter,
@@ -28,16 +29,16 @@ export interface TestDatabase {
   close(): Promise<void>;
 }
 
-const migrations = new URL("../../drizzle/", import.meta.url);
+const migrations = path.join(import.meta.dirname, "../../drizzle");
 
 export async function createTestDatabase(): Promise<TestDatabase> {
   const postgres = await PGlite.create();
   await postgres.exec("set timezone to 'UTC'; set datestyle to 'ISO, MDY'");
   const journal = parseDrizzleMigrationJournal(
-    JSON.parse(await readFile(new URL("meta/_journal.json", migrations), "utf8")) as unknown,
+    JSON.parse(await readFile(path.join(migrations, "meta/_journal.json"), "utf8")) as unknown,
   );
   for (const { tag } of journal.entries) {
-    await postgres.exec(await readFile(new URL(`${tag}.sql`, migrations), "utf8"));
+    await postgres.exec(await readFile(path.join(migrations, `${tag}.sql`), "utf8"));
   }
   return {
     close: () => postgres.close(),

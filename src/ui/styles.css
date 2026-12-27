@@ -1,0 +1,369 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* The page is what the layout below measures: the sidebar beside it opens and closes. */
+.announcements-page {
+  container: announcements / inline-size;
+  display: grid;
+  gap: var(--ekklesia-spacing-xl);
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 80rem;
+}
+
+/* The title and what can be done stay on one line on a phone too. */
+.announcements-page .announcements-header {
+  align-items: center;
+  flex-direction: row;
+}
+
+.announcements-header .ek-page-header__copy {
+  min-width: 0;
+}
+
+.announcements-header .ek-page-header__title {
+  overflow-wrap: anywhere;
+}
+
+.announcements-header .ek-page-header__actions {
+  flex: none;
+  flex-wrap: nowrap;
+}
+
+.announcements-link {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.announcements-page .ek-notice__body {
+  flex: 1;
+  min-width: 0;
+}
+
+/* One line with something to press in it. */
+.announcements-page .ek-notice:has(.announcements-notice) {
+  align-items: center;
+}
+
+.announcements-notice {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ekklesia-spacing-md);
+}
+
+/* The list */
+
+.announcements-section {
+  align-content: start;
+  display: grid;
+  gap: var(--ekklesia-spacing-md);
+  min-width: 0;
+}
+
+.announcements-section__title {
+  font-size: var(--ekklesia-typography-size-lg);
+  font-weight: var(--ekklesia-typography-weight-bold);
+  line-height: var(--ekklesia-typography-line-height-tight);
+  margin: 0;
+}
+
+.announcements-section__title span {
+  color: var(--ekklesia-text-muted);
+  font-weight: var(--ekklesia-typography-weight-regular);
+}
+
+.announcements-section__more:not([hidden]) {
+  display: grid;
+  gap: var(--ekklesia-spacing-md);
+  justify-items: start;
+}
+
+.announcements-section__more > * {
+  width: 100%;
+}
+
+.announcements-section__more > .ek-button {
+  width: auto;
+}
+
+.announcements-disclosure {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: var(--ekklesia-radius-sm);
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  gap: var(--ekklesia-spacing-xs);
+  min-height: var(--ekklesia-control-height-md);
+  padding: 0;
+}
+
+.announcements-disclosure[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.announcements-pair {
+  display: grid;
+  gap: var(--ekklesia-spacing-xl) var(--ekklesia-spacing-lg);
+}
+
+.announcements-pair:empty {
+  display: none;
+}
+
+.announcements-cards {
+  display: grid;
+  gap: var(--ekklesia-spacing-lg);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.announcements-card {
+  background: var(--ekklesia-background-surface);
+  border: var(--ekklesia-border-width) solid var(--ekklesia-border-base);
+  border-radius: var(--ekklesia-radius-lg);
+  box-shadow: var(--ekklesia-shadow-sm);
+  color: inherit;
+  display: block;
+  overflow: hidden;
+  text-decoration: none;
+}
+
+.announcements-card:hover {
+  border-color: var(--ekklesia-border-strong);
+}
+
+.announcements-card__copy {
+  display: grid;
+  gap: var(--ekklesia-spacing-xs);
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  padding: var(--ekklesia-spacing-md);
+}
+
+.announcements-card__title {
+  font-weight: var(--ekklesia-typography-weight-medium);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.announcements-card__when {
+  color: var(--ekklesia-text-secondary);
+  font-size: var(--ekklesia-typography-size-sm);
+}
+
+/* One announcement */
+
+.announcements-state {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--ekklesia-typography-size-sm);
+  gap: var(--ekklesia-spacing-sm);
+  margin-top: var(--ekklesia-spacing-xs);
+}
+
+.announcements-saving {
+  align-items: center;
+  color: var(--ekklesia-text-muted);
+  display: inline-flex;
+  gap: var(--ekklesia-spacing-sm);
+}
+
+.announcements-saving__failed {
+  color: var(--ekklesia-text-danger);
+}
+
+.announcements-editor {
+  align-items: start;
+  display: grid;
+  gap: var(--ekklesia-spacing-xl);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.announcements-fields {
+  display: grid;
+  gap: var(--ekklesia-spacing-lg);
+}
+
+.announcements-message {
+  display: block;
+  height: auto;
+  line-height: var(--ekklesia-typography-line-height-normal);
+  padding-block: var(--ekklesia-spacing-sm);
+  resize: vertical;
+}
+
+.announcements-dates {
+  align-items: start;
+  display: grid;
+  gap: var(--ekklesia-spacing-md);
+  grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr));
+}
+
+.announcements-preview {
+  display: grid;
+  gap: var(--ekklesia-spacing-xs);
+  /* A phone shows the screen first, then the fields. */
+  order: -1;
+}
+
+.announcements-screen {
+  border-radius: var(--ekklesia-radius-lg);
+  box-shadow: var(--ekklesia-shadow-md);
+  overflow: hidden;
+  width: 100%;
+}
+
+.announcements-reading {
+  display: grid;
+  gap: var(--ekklesia-spacing-lg);
+  justify-items: start;
+  max-width: 60rem;
+}
+
+.announcements-reading .announcements-link {
+  overflow-wrap: anywhere;
+}
+
+.announcements-conflict {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ekklesia-spacing-lg);
+  margin-top: var(--ekklesia-spacing-sm);
+}
+
+.announcements-conflict .announcements-screen {
+  width: min(18rem, 100%);
+}
+
+.announcements-conflict__choice {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ekklesia-spacing-sm);
+}
+
+.announcements-conflict__choice > span {
+  flex-basis: 100%;
+}
+
+/*
+ * Where the host has no room for its sidebar, the main action waits at the bottom of the window, within
+ * reach of a thumb. It is fixed, not sticky: the host's page region counts as the thing that scrolls
+ * though the window does, so nothing in it can stick (Ekklesia #371).
+ */
+.announcements-bottom {
+  display: none;
+}
+
+.announcements-wide {
+  display: contents;
+}
+
+@media (max-width: 47.999em) {
+  .announcements-header .announcements-wide {
+    display: none;
+  }
+
+  /* Keeps the end of the page clear of the bar. */
+  .announcements-bottom {
+    display: block;
+    height: calc(var(--ekklesia-control-height-lg) + var(--ekklesia-spacing-sm));
+  }
+
+  .announcements-bottom__bar {
+    background: var(--ekklesia-background-page);
+    border-top: var(--ekklesia-border-width) solid var(--ekklesia-border-divider);
+    bottom: 0;
+    inset-inline: 0;
+    padding: var(--ekklesia-spacing-md) var(--ekklesia-spacing-lg);
+    padding-bottom: calc(var(--ekklesia-spacing-md) + env(safe-area-inset-bottom, 0px));
+    position: fixed;
+    z-index: 1;
+  }
+
+  .announcements-bottom .ek-button {
+    height: var(--ekklesia-control-height-lg);
+    width: 100%;
+  }
+}
+
+.announcements-menu {
+  position: relative;
+}
+
+.announcements-menu__list {
+  background: var(--ekklesia-background-raised);
+  border: var(--ekklesia-border-width) solid var(--ekklesia-border-base);
+  border-radius: var(--ekklesia-radius-md);
+  box-shadow: var(--ekklesia-shadow-md);
+  display: grid;
+  min-width: 12rem;
+  padding: var(--ekklesia-spacing-xs);
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--ekklesia-spacing-xs));
+  z-index: 2;
+}
+
+.announcements-menu__item {
+  justify-content: flex-start;
+}
+
+@container announcements (max-width: 45rem) {
+  .announcements-menu > .ek-button,
+  .announcements-menu__item,
+  .announcements-header .ek-page-header__actions > .ek-button,
+  .announcements-disclosure {
+    min-height: var(--ekklesia-control-height-lg);
+  }
+
+  .announcements-menu > .ek-button {
+    width: var(--ekklesia-control-height-lg);
+  }
+}
+
+@container announcements (min-width: 34rem) {
+  .announcements-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container announcements (min-width: 45rem) {
+  .announcements-editor {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  }
+
+  .announcements-preview {
+    order: 0;
+  }
+}
+
+@container announcements (min-width: 52rem) {
+  .announcements-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container announcements (min-width: 64rem) {
+  .announcements-cards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  /* A few of each sit beside one another, on the same columns as the rows around them. */
+  .announcements-pair[data-beside] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .announcements-pair[data-beside] .announcements-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

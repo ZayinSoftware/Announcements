@@ -7,3 +7,4 @@ a new record that replaces the old one. Ekklesia's own decisions are in
 | Record | Status |
 | --- | --- |
 | [0001: One shared draft, and the church's own calendar days](0001-one-shared-draft-and-calendar-days.md) | Accepted |
+| [0002: One slide drawing, and saving as you type](0002-one-slide-drawing-and-saving-as-you-type.md) | Accepted |
