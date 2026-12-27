@@ -1,5 +1,6 @@
 /* A screen is not always as wide as the slide in the Dashboard. The slide takes all of it. */
 .announcements-screen {
+  container: announcements-screen / size;
   inset: 0;
   position: absolute;
 }
@@ -7,4 +8,24 @@
 .announcements-screen .announcements-slide {
   aspect-ratio: auto;
   height: 100%;
+}
+
+/* A picture that fills the screen often has words in it. Whoever chose it saw what a wide screen cuts off.
+ * On a screen of another shape, nothing is. */
+@container announcements-screen not ((min-aspect-ratio: 17 / 10) and (max-aspect-ratio: 19 / 10)) {
+  .announcements-screen .announcements-slide[data-layout="fill"] .announcements-slide__picture {
+    object-fit: contain;
+  }
+}
+
+/* An upright screen is narrow for its size, so the words are larger than its width alone would make them.
+ * The picture is above them, not a strip beside them. */
+@container announcements-screen (max-aspect-ratio: 1 / 1) {
+  .announcements-screen .announcements-slide {
+    --large: 1.4;
+  }
+
+  .announcements-screen .announcements-slide[data-layout="beside"] {
+    grid-template: 44% 56% / 100%;
+  }
 }
