@@ -42,10 +42,13 @@ a route, or who may do what. `README.md` says what is built and what is not.
 
 - One branch per pull request, from an up-to-date `main`. Do not push to `main`, and do not create or
   push a release tag.
-- `main` merges only through its merge queue, after the maintainer's approval. Agents do not merge. An
-  agent may add its own pull request to the queue when the maintainer has approved its latest commit,
-  every required check passed on it, no review finding is open, nobody asked to hold it, and it has been
-  read against everything merged since it last took `main`. Never use a bypass or jump the queue.
+- `main` merges only through its merge queue, and only the maintainer approves. An agent adds a pull
+  request to the queue only when all of this holds: the maintainer approved its latest commit, and every
+  required check passed on that commit; nobody asked to hold it, and no reviewer's request for changes is
+  unanswered; its base is `main`, and everything it depends on has merged; and its overlaps are reviewed,
+  with everything merged since it last took `main` and with every pull request ahead of it in the queue.
+  GitHub does the merge. Agents never merge, never bypass a rule, and never move a pull request to the
+  front of the queue.
 - A change that needs a platform contract change is two pull requests: Ekklesia first, then here.
   Do not copy platform logic in to avoid that.
 - Something wrong that is outside the task gets an issue in the repository it belongs to, with the
