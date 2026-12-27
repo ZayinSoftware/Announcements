@@ -192,14 +192,6 @@
   gap: var(--ekklesia-spacing-lg);
 }
 
-.announcements-message {
-  display: block;
-  height: auto;
-  line-height: var(--ekklesia-typography-line-height-normal);
-  padding-block: var(--ekklesia-spacing-sm);
-  resize: vertical;
-}
-
 .announcements-picture {
   align-items: center;
   display: flex;
@@ -385,8 +377,8 @@
 
 /*
  * Where the host has no room for its sidebar, the main action waits at the bottom of the window, within
- * reach of a thumb. It is fixed, not sticky: the host's page region counts as the thing that scrolls
- * though the window does, so nothing in it can stick (Ekklesia #371).
+ * reach of a thumb. It is fixed, not sticky, to be as wide as the window: this page doesn't know how much
+ * room the host leaves beside it.
  */
 .announcements-bottom {
   display: none;

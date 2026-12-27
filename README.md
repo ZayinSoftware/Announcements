@@ -76,12 +76,25 @@ The [module development guide](https://github.com/ZayinSoftware/Ekklesia/blob/ma
 is the authority, and the template's
 [README](https://github.com/ZayinSoftware/Ekklesia-Module-Template#rules-the-host-enforces) lists what a
 new module trips over. Ekklesia refuses a package whose files disagree about its id or version;
-`tests/identity.test.ts` checks that here. Change the version with `pnpm version:set <version>`.
+`tests/identity.test.ts` checks that here.
 
-## What is not here yet
+## Releasing
 
-- **A release workflow.** Signage's `Release Signage` workflow is the worked example. It also publishes the
-  source of the picture library's native code, which this module needs too.
+Nothing has been released yet. **Actions → Release module → Run workflow** makes a whole release, started
+by someone listed in `.github/release-maintainers.txt`: it writes the version, runs `pnpm verify`, builds
+the package once, installs it into Ekklesia, adds the source of the picture library's native code, and
+publishes it with everything an installer checks. **Dry run** rehearses that and publishes nothing.
+Ekklesia's
+[guide to releasing a module](https://github.com/ZayinSoftware/Ekklesia/blob/main/docs/module-development/releasing.md)
+says what each step does, which settings this repository needs first, and what to do when a run fails.
+
+- `main` always states version `0.0.0-development`. The workflow writes the released version into its own
+  commit. `pnpm version:set <version>` is for a package you want to try on your own computer.
+- `release.yml` and `ci/fetch-platform.sh` are Ekklesia's files, unchanged, and its tool refuses to run
+  with any other text. `ci/release-tool.env` pins the Ekklesia release they and the tool come from. To take
+  a newer one, move the pin and copy both files from its `scripts/module-release/`, in one pull request. CI
+  compares them.
+- `.github/unfinished-releases.txt` lists versions that were begun and given up.
 
 ## License
 
