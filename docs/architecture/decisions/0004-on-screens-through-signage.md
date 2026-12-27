@@ -68,7 +68,5 @@ which knows no pictures.
 
 - Pictures, and the names staff see in Signage, need version 1.1.0 of the contract
   ([Signage #31](https://github.com/ZayinSoftware/Signage/issues/31)).
-- A screen without a network can bring back an announcement that was taken down while another one was on,
-  until Signage asks about those too ([Signage #40](https://github.com/ZayinSoftware/Signage/issues/40)).
 - Another typeface in the Dashboard would make the editor and the screens differ until this one follows.
 - The slide's file is about 100 KB larger for its fonts.
