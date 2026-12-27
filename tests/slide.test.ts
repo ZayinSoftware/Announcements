@@ -35,8 +35,11 @@ afterEach(async () => {
   container.remove();
 });
 
-/** Signage's input, version 1.0.0, around a payload. */
-const input = (payload: ModuleContributionInput): ModuleContributionInput => ({
+/** Signage's input around a payload: version 1.1.0 with the pictures the screen has, or 1.0.0. */
+const input = (
+  payload: ModuleContributionInput,
+  pictures?: ModuleContributionInput,
+): ModuleContributionInput => ({
   audienceKey: "default",
   clock: { localNowMs: 0, serverNowMs: 0 },
   contract: "signage.slide-renderer",
@@ -53,7 +56,7 @@ const input = (payload: ModuleContributionInput): ModuleContributionInput => ({
     remainingMs: null,
     startedAtMs: 0,
   },
-  version: "1.0.0",
+  ...(pictures === undefined ? { version: "1.0.0" } : { pictures, version: "1.1.0" }),
 });
 
 async function show(given: ModuleContributionInput) {
@@ -104,6 +107,44 @@ describe("the slide on a screen", () => {
     await show(input(payload));
     expect(container.querySelector(".announcements-slide")).not.toBeNull();
     expect(container.textContent).toBe("");
+  });
+});
+
+describe("the picture on a screen", () => {
+  const words = { layout: "beside", link: "", message: "Sign up", title: "Winter retreat" };
+  const at = (url: string) => ({ "picture-1": { height: 60, url, width: 90 } });
+  const picture = () => container.querySelector("img")?.getAttribute("src") ?? undefined;
+  const layout = () =>
+    container.querySelector(".announcements-slide")?.getAttribute("data-layout") ?? undefined;
+
+  it("is beside the words, or fills the screen", async () => {
+    const payload = { ...words, picture: "picture-1" };
+    await show(input(payload, at("blob:one")));
+    expect([layout(), picture(), shown("title")]).toEqual(["beside", "blob:one", "Winter retreat"]);
+    await mounted?.update?.(input({ ...payload, layout: "fill" }, at("blob:one")));
+    await expect.poll(layout).toBe("fill");
+    expect([picture(), shown("title")]).toEqual(["blob:one", undefined]);
+  });
+
+  it.each([
+    ["the screen does not have it yet", {}],
+    ["Signage knows no pictures", undefined],
+  ])("leaves the slide to the words while %s", async (_why, pictures) => {
+    const payload = { ...words, layout: "fill", picture: "picture-1" };
+    await show(input(payload, pictures));
+    expect([layout(), picture(), shown("title")]).toEqual(["words", undefined, "Winter retreat"]);
+    await mounted?.update?.(input(payload, at("blob:one")));
+    await expect.poll(layout).toBe("fill");
+  });
+
+  it("leaves the slide to the words when it cannot be drawn, until there is another", async () => {
+    const payload = { ...words, layout: "fill", picture: "picture-1" };
+    await show(input(payload, at("blob:broken")));
+    container.querySelector("img")?.dispatchEvent(new Event("error"));
+    await expect.poll(layout).toBe("words");
+    expect(shown("title")).toBe("Winter retreat");
+    await mounted?.update?.(input(payload, at("blob:whole")));
+    await expect.poll(picture).toBe("blob:whole");
   });
 });
 

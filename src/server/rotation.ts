@@ -4,10 +4,10 @@ import {
   type ModuleDrizzleTransaction,
   moduleDrizzle,
 } from "@ekklesia/module-database/drizzle";
-import { and, asc, eq, gt, gte, isNull, lte, or, type SQL } from "drizzle-orm";
-import { items, revisions, turns } from "../schema/tables.js";
+import { and, asc, eq, gt, gte, isNull, lte, ne, or, type SQL } from "drizzle-orm";
+import { items, pictures, revisions, turns } from "../schema/tables.js";
 import { dayInZone, endOfDay } from "../shared/dates.js";
-import type { ScreenWords } from "../shared/screen.js";
+import type { ScreenPayload } from "../shared/screen.js";
 
 /**
  * Whose turn it is on the screens (docs/architecture/decisions/0004). Every announcement that is current
@@ -18,6 +18,9 @@ export interface Rotation {
   next(rotation: RotationKey, at: Date): Promise<ScreenSlide | null>;
   /** An announcement as a screen may show it at a moment, or null when it may not. */
   find(id: string, at: Date): Promise<ScreenSlide | null>;
+  /** Whether an announcement was ever published with a picture. A screen may still want one after other
+   * words replaced those, and may never have one from a draft. */
+  hasShown(id: string, pictureId: string): Promise<boolean>;
   /** Whether a screen has ever asked for an announcement. */
   everUsed(): Promise<boolean>;
 }
@@ -35,13 +38,15 @@ export interface ScreenSlide {
   readonly id: string;
   /** What was published. It never changes: other words are another revision. */
   readonly revision: string;
-  readonly words: ScreenWords;
+  readonly payload: ScreenPayload;
+  readonly picture: { readonly id: string; readonly width: number; readonly height: number } | null;
   /** The moment it may no longer be shown, or null for "until someone takes it down". */
   readonly until: Date | null;
 }
 
 type Found = {
   readonly item: typeof items.$inferSelect;
+  readonly picture: typeof pictures.$inferSelect | null;
   readonly revision: typeof revisions.$inferSelect;
 };
 
@@ -57,9 +62,10 @@ export function createRotation(executor: ModuleDatabaseExecutor, timeZone: strin
   ): Promise<Found | undefined> {
     const today = dayInZone(at, timeZone);
     const [found] = await source
-      .select({ item: items, revision: revisions })
+      .select({ item: items, picture: pictures, revision: revisions })
       .from(items)
       .innerJoin(revisions, and(eq(revisions.itemId, items.id), eq(revisions.state, "published")))
+      .leftJoin(pictures, eq(pictures.id, revisions.pictureId))
       .where(
         and(
           isNull(items.takenDownAt),
@@ -73,16 +79,17 @@ export function createRotation(executor: ModuleDatabaseExecutor, timeZone: strin
     return found;
   }
 
-  function slideOf({ item, revision }: Found): ScreenSlide {
-    const { showUntil } = revision;
+  function slideOf({ item, picture, revision }: Found): ScreenSlide {
+    const { layout, link, message, showUntil, title } = revision;
     // Whoever writes the year 9999 means for ever, and the end of that year has no date to write.
     const until =
       showUntil === null || showUntil.startsWith("9999") ? null : endOfDay(showUntil, timeZone);
     return {
       id: item.id,
+      payload: { layout, link, message, picture: revision.pictureId, title },
+      picture,
       revision: revision.id,
       until,
-      words: { link: revision.link, message: revision.message, title: revision.title },
     };
   }
 
@@ -95,6 +102,21 @@ export function createRotation(executor: ModuleDatabaseExecutor, timeZone: strin
     async find(id, at) {
       const found = await firstCurrent(database, at, eq(items.id, id));
       return found === undefined ? null : slideOf(found);
+    },
+
+    async hasShown(id, pictureId) {
+      const found = await database
+        .select({ id: revisions.id })
+        .from(revisions)
+        .where(
+          and(
+            eq(revisions.itemId, id),
+            eq(revisions.pictureId, pictureId),
+            ne(revisions.state, "draft"),
+          ),
+        )
+        .limit(1);
+      return found.length > 0;
     },
 
     next(rotation, at) {

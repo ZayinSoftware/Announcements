@@ -40,16 +40,35 @@ on. One that was taken down stays until the next change of slide.
 ### The screen gets the same drawing, and its typeface with it
 
 The slide on a screen is the component the editor shows ([0002](0002-one-slide-drawing-and-saving-as-you-type.md)).
-It fills the screen, whatever its shape. The Dashboard has Roboto and a screen's page has no typeface at
-all, so the slide brings Roboto in its own file. It needs nothing from a network.
+The Dashboard has Roboto and a screen's page has no typeface at all, so the slide brings Roboto in its own
+file. It needs nothing from a network.
+
+It takes the whole screen, whatever its shape. On an upright one the picture is above the words, and the
+words are larger than its width alone would make them. A picture that fills the screen often has words in
+it. A screen of the editor's shape cuts off what the editor does, which whoever chose the picture saw. Any
+other screen shows all of it.
 
 A screen keeps what it has shown, so the slide may be handed words that another version of this module
 wrote. It shows the parts it knows.
 
+### Signage fetches the picture, and the words are there without it
+
+A slide names its picture, with its size, and Signage asks for an address when a screen has to fetch it. The
+picture's id is also its revision, because its files never change ([0003](0003-pictures.md)): a screen fetches
+each one once and has it without a network.
+
+Signage gets an address for a picture that was published with that announcement, also after it was taken down
+or replaced, because screens still ask then. It gets none for a picture that is only in a draft.
+
+The words are always in the slide, also when the picture is meant to fill the screen. They have the slide to
+themselves while a screen does not have the picture, and in a Signage before version 1.1.0 of the contract,
+which knows no pictures.
+
 ## Consequences
 
-- Pictures are not on screens yet. An announcement that has one shows its words, also when the picture is
-  meant to fill the screen. Pictures come with version 1.1.0 of the contract
+- Pictures, and the names staff see in Signage, need version 1.1.0 of the contract
   ([Signage #31](https://github.com/ZayinSoftware/Signage/issues/31)).
+- A screen without a network can bring back an announcement that was taken down while another one was on,
+  until Signage asks about those too ([Signage #40](https://github.com/ZayinSoftware/Signage/issues/40)).
 - Another typeface in the Dashboard would make the editor and the screens differ until this one follows.
 - The slide's file is about 100 KB larger for its fonts.

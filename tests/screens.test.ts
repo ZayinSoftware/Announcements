@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
+import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Announcement, AnnouncementList } from "../src/shared/announcement.js";
+import type { Announcement, AnnouncementList, Picture } from "../src/shared/announcement.js";
 import { type AnnouncementContent, EMPTY_CONTENT } from "../src/shared/content.js";
-import { readScreenWords } from "../src/shared/screen.js";
+import { readScreenPayload } from "../src/shared/screen.js";
 import { createTestDatabase, type TestDatabase } from "./support/database.js";
 import { readManifest, type Send, startModule } from "./support/module.js";
 import { createTestSignage, type TestSignage } from "./support/signage.js";
@@ -34,7 +35,9 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.useRealTimers();
-  await database.sql("truncate announcements_items, announcements_turns cascade");
+  await database.sql(
+    "truncate announcements_items, announcements_pictures, announcements_turns cascade",
+  );
 });
 
 async function draft(title: string, fields: Partial<AnnouncementContent> = {}): Promise<string> {
@@ -56,10 +59,24 @@ async function publish(id: string, version: number) {
   expect(answer.status).toBe(200);
 }
 
-async function save(id: string, version: number, title: string) {
-  const content = { ...EMPTY_CONTENT, title };
+async function save(
+  id: string,
+  version: number,
+  title: string,
+  fields: Partial<AnnouncementContent> = {},
+) {
+  const content = { ...EMPTY_CONTENT, title, ...fields };
   const answer = await send("writer", "PUT", `/items/${id}/draft`, { content, version });
   expect(answer.status).toBe(200);
+}
+
+async function uploaded(width = 80, height = 60): Promise<string> {
+  const file = await sharp({ create: { background: "#c4543a", channels: 3, height, width } })
+    .jpeg()
+    .toBuffer();
+  const answer = await send<Picture>("writer", "POST", "/pictures", new Uint8Array(file));
+  expect(answer.status).toBe(200);
+  return answer.body.id;
 }
 
 const act = (id: string, action: "put-back" | "take-down") =>
@@ -73,7 +90,7 @@ async function turns(count: number, where?: Parameters<TestSignage["next"]>[0]) 
   for (let turn = 0; turn < count; turn += 1) {
     const slide = await signage.next(where);
     const [variant] = slide?.variants ?? [];
-    titles.push(variant === undefined ? null : readScreenWords(variant.payload).title);
+    titles.push(variant === undefined ? null : readScreenPayload(variant.payload).title);
   }
   return titles;
 }
@@ -213,12 +230,16 @@ describe("a slide", () => {
       availableUntil: "2027-01-11T06:00:00.000Z",
       itemId: id,
       itemRevision: expect.any(String) as string,
+      label: "Winter retreat",
+      pictures: [],
       variants: [
         {
           audienceKey: null,
           payload: {
+            layout: "beside",
             link: "example.org/retreat",
             message: "January 22 to 24",
+            picture: null,
             title: "Winter retreat",
           },
         },
@@ -263,6 +284,63 @@ describe("a slide", () => {
     }
     await act(takenDown, "put-back");
     expect(await signage.refresh(takenDown)).not.toHaveProperty("withdrawn");
+  });
+});
+
+describe("a slide's picture", () => {
+  const find = (itemId: string, key: string, revision = key) =>
+    signage.registration?.readPicture({ itemId, key, revision });
+
+  it("is named with its size, and has an address only when Signage asks for one", async () => {
+    const picture = await uploaded(90, 60);
+    const id = await published("Baptism Sunday", { layout: "fill", pictureId: picture });
+    const slide = await signage.next();
+    expect(slide?.pictures).toEqual([{ height: 60, key: picture, revision: picture, width: 90 }]);
+    // The words go with it, for a screen that does not have the picture.
+    expect(slide?.variants[0]?.payload).toEqual({
+      layout: "fill",
+      link: "",
+      message: "",
+      picture,
+      title: "Baptism Sunday",
+    });
+    expect(JSON.stringify(slide)).not.toContain("http");
+    expect(await find(id, picture)).toEqual({
+      url: expect.stringContaining(`/${picture}/screen.webp`) as string,
+    });
+  });
+
+  it("has no address for a version of it that never was", async () => {
+    const [first, second] = [await uploaded(), await uploaded()];
+    const id = await published("Baptism Sunday", { pictureId: first });
+    await save(id, 2, "Baptism Sunday", { pictureId: second });
+    await publish(id, 3);
+    // Both were shown with it, but neither is a version of the other.
+    expect(await find(id, first, second)).toBeNull();
+    expect(await find(id, first, "1")).toBeNull();
+    expect(await find(id, first)).toMatchObject({ url: expect.any(String) as string });
+  });
+
+  it("can be asked for after its slide is over, but not before it was published", async () => {
+    const [first, second] = [await uploaded(), await uploaded()];
+    const id = await published("Baptism Sunday", { pictureId: first });
+    await save(id, 2, "Baptism Sunday", { pictureId: second });
+    expect(await find(id, second)).toBeNull();
+
+    await publish(id, 3);
+    await act(id, "take-down");
+    expect(await find(id, first)).toMatchObject({ url: expect.any(String) as string });
+    expect(await find(id, second)).toMatchObject({ url: expect.any(String) as string });
+  });
+
+  it("is not given out for another announcement, or for a name that is none", async () => {
+    const picture = await uploaded();
+    const id = await published("Baptism Sunday", { pictureId: picture });
+    const other = await published("Winter retreat");
+    expect(await find(other, picture)).toBeNull();
+    expect(await find(id, randomUUID())).toBeNull();
+    expect(await find(id, "../secrets")).toBeNull();
+    expect(await find("not-an-id", picture)).toBeNull();
   });
 });
 
