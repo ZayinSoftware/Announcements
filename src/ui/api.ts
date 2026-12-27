@@ -4,6 +4,7 @@ import type {
   AnnouncementFailure,
   AnnouncementList,
   PastAnnouncements,
+  Picture,
 } from "../shared/announcement.js";
 import type { AnnouncementContent } from "../shared/content.js";
 
@@ -29,7 +30,26 @@ export function newerAnnouncement(error: unknown): Announcement | undefined {
     : undefined;
 }
 
+/** An address is let go of this many seconds before it stops working. */
+const TIME_TO_LOAD = 60;
+
+/** Whatever an answer is, the pictures it tells of. */
+function picturesIn(answer: unknown): readonly Picture[] {
+  const { announcement, announcements, pictures } = (answer ?? {}) as {
+    readonly announcement?: Announcement;
+    readonly announcements?: readonly Announcement[];
+    readonly pictures?: readonly Picture[];
+  };
+  return [announcement, ...(announcements ?? [])]
+    .flatMap((told) => told?.pictures ?? [])
+    .concat(pictures ?? []);
+}
+
 export interface AnnouncementsApi {
+  /** Where a picture is, as far as the server has told. The address stays the same for as long as it
+   * works, so what is on the page is not fetched again with every save. */
+  picture(id: string | null): Picture | undefined;
+  upload(file: Blob): Promise<Picture>;
   list(): Promise<AnnouncementList>;
   past(offset: number): Promise<PastAnnouncements>;
   find(id: string): Promise<Announcement>;
@@ -45,26 +65,40 @@ export interface AnnouncementsApi {
 
 /** This module's own API. Paths are relative to its root, which only the host knows. */
 export function createApi(client: ModuleUiApiClient): AnnouncementsApi {
-  async function request<Result>(path: string, method = "GET", body?: unknown): Promise<Result> {
+  const known = new Map<string, { readonly picture: Picture; readonly until: number }>();
+
+  function learn(picture: Picture): void {
+    if ((known.get(picture.id)?.until ?? 0) < Date.now()) {
+      const until = Date.now() + (picture.validFor - TIME_TO_LOAD) * 1000;
+      known.set(picture.id, { picture, until });
+    }
+  }
+
+  function request<Result>(path: string, method = "GET", body?: unknown): Promise<Result> {
+    return send(
+      path,
+      method === "GET"
+        ? undefined
+        : {
+            method,
+            // Work typed just before the page closes still arrives.
+            keepalive: true,
+            ...(body === undefined
+              ? {}
+              : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
+          },
+    );
+  }
+
+  async function send<Result>(path: string, init: RequestInit | undefined): Promise<Result> {
     let response: Response;
     try {
-      response = await client.request(
-        path,
-        method === "GET"
-          ? undefined
-          : {
-              method,
-              // Work typed just before the page closes still arrives.
-              keepalive: true,
-              ...(body === undefined
-                ? {}
-                : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
-            },
-      );
+      response = await client.request(path, init);
     } catch {
       throw new RequestError(undefined, undefined);
     }
     const answer: unknown = await response.json().catch(() => undefined);
+    picturesIn(answer).forEach(learn);
     if (!response.ok || answer === undefined) {
       const code = (answer as { code?: unknown } | null | undefined)?.code;
       throw new RequestError(
@@ -88,10 +122,20 @@ export function createApi(client: ModuleUiApiClient): AnnouncementsApi {
     list: () => request("items"),
     markReady: (id, ready) => act(id, "ready", { ready }),
     past: (offset) => request(`past?offset=${offset}`),
+    picture: (id) => (id === null ? undefined : known.get(id)?.picture),
     publish: (id, version) => act(id, "publish", { version }),
     putBack: (id) => act(id, "put-back"),
     save: (id, version, content) => request(`items/${id}/draft`, "PUT", { content, version }),
     takeDown: (id) => act(id, "take-down"),
+    upload: async (file) => {
+      const picture = await send<Picture>("pictures", {
+        body: file,
+        headers: { "content-type": "application/octet-stream" },
+        method: "POST",
+      });
+      learn(picture);
+      return picture;
+    },
   };
 }
 

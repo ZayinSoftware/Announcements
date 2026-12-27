@@ -30,6 +30,11 @@ describe("what can be saved", () => {
     ["message", "a\u0000b"],
     ["link", "x".repeat(CONTENT_LIMITS.link + 1)],
     ["link", undefined],
+    ["pictureId", "poster.jpg"],
+    ["pictureId", undefined],
+    ["layout", "corner"],
+    // Without a picture there is nothing to fill the screen with.
+    ["layout", "fill"],
     ["showFrom", "2027-02-29"],
     ["showFrom", ""],
     ["showUntil", "2027-1-6"],
@@ -53,7 +58,7 @@ describe("what can be saved", () => {
   });
 
   it("refuses anything but the fields it knows", () => {
-    expect(parseContent({ ...EMPTY_CONTENT, picture: "x" })).toEqual({ invalidField: "content" });
+    expect(parseContent({ ...EMPTY_CONTENT, colour: "x" })).toEqual({ invalidField: "content" });
     expect(parseContent([])).toEqual({ invalidField: "content" });
     expect(parseContent(null)).toEqual({ invalidField: "content" });
   });

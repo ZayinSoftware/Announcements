@@ -5,11 +5,8 @@
 #
 #   bash ci/package.sh [output-directory]      (default: build/module-package)
 #
-# The target is `any`: a module with no native addon runs wherever Ekklesia does. A module that adds
-# one (an image library, for example) must name the platform it was built for instead, and the
-# packager refuses the wrong choice either way:
-#
-#   MODULE_PACK_TARGET=linux-x64-glibc bash ci/package.sh
+# The target is `linux-x64-glibc`, because pictures are made smaller by a library with native code
+# (sharp), which the package has to carry for the platform it runs on. Build it on one like it.
 set -Eeuo pipefail
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -19,13 +16,9 @@ module_id="$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFil
   echo "package: ekklesia.module.json has no usable module id." >&2
   exit 1
 }
+target="linux-x64-glibc"
 # A release packages the commit it tags, which may not be the commit a workflow run started from
 # (GITHUB_SHA), so a caller can name the revision explicitly.
-target="${MODULE_PACK_TARGET:-any}"
-[[ "$target" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || {
-  echo "package: MODULE_PACK_TARGET is not a target name." >&2
-  exit 1
-}
 source_revision="${MODULE_SOURCE_REVISION:-${GITHUB_SHA:-$(git -C "$root" rev-parse HEAD 2>/dev/null || true)}}"
 [[ "$source_revision" =~ ^[0-9a-f]{40}$ ]] || {
   echo "package: no full source revision is available. Commit first, or set MODULE_SOURCE_REVISION." >&2

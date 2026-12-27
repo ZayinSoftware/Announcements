@@ -1,5 +1,10 @@
 import type { Announcement } from "../shared/announcement.js";
-import { type AnnouncementContent, EMPTY_CONTENT, sameContent } from "../shared/content.js";
+import {
+  type AnnouncementContent,
+  EMPTY_CONTENT,
+  PICTURE_LIMITS,
+  sameContent,
+} from "../shared/content.js";
 import { type AnnouncementsApi, newerAnnouncement, RequestError } from "./api.js";
 
 /** How long after the last keystroke the work is saved. */
@@ -9,6 +14,9 @@ const RETRY_AFTER = 5_000;
 
 export type Saving = "saved" | "saving" | "failed";
 
+/** What is happening with a picture someone chose, or why it did not go in. */
+export type Upload = "none" | "running" | "failed" | "too-large" | "unusable";
+
 export interface DraftState {
   /** What is in the fields. */
   readonly content: AnnouncementContent;
@@ -17,6 +25,7 @@ export interface DraftState {
   readonly saving: Saving;
   /** Someone else's newer version, while the person decides between it and their own. */
   readonly newer: Announcement | null;
+  readonly upload: Upload;
 }
 
 /**
@@ -25,7 +34,7 @@ export interface DraftState {
  * - `done`: it happened, or had already happened.
  * - `gone`: it happened, and the announcement went with it.
  * - `changed`: someone else had changed the announcement. It did not happen, and theirs is shown now.
- * - `waiting`: it did not happen. Something typed is not stored, or has to be chosen about first.
+ * - `waiting`: it did not happen. Something is not stored, or has to be chosen about first.
  */
 export type Outcome = "done" | "gone" | "changed" | "waiting";
 
@@ -49,6 +58,7 @@ export class Draft {
   readonly #listeners = new Set<() => void>();
   #state: DraftState;
   #running: Promise<void> | undefined;
+  #uploading: Promise<void> | undefined;
   #acting: Promise<void> | undefined;
   /** Its announcement was discarded, so there is nothing left to save to. */
   #gone = false;
@@ -59,7 +69,13 @@ export class Draft {
   constructor(api: AnnouncementsApi, id: string, latest: Announcement | null) {
     this.id = id;
     this.#api = api;
-    this.#state = { content: wordsOf(latest), latest, newer: null, saving: "saved" };
+    this.#state = {
+      content: wordsOf(latest),
+      latest,
+      newer: null,
+      saving: "saved",
+      upload: "none",
+    };
   }
 
   readonly state = (): DraftState => this.#state;
@@ -96,17 +112,71 @@ export class Draft {
     return this.settled;
   }
 
+  /** Puts a picture in, once it is uploaded. Until then the one that was there stays. */
+  upload(file: Blob): void {
+    if (file.size > PICTURE_LIMITS.bytes) {
+      // Nothing is sent that would only be refused at the other end.
+      this.#uploading = undefined;
+      this.#set({ upload: "too-large" });
+      return;
+    }
+    const uploading = this.#api.upload(file).then(
+      ({ id }) => {
+        // Another one chosen since, or none after all, is what counts.
+        if (this.#uploading === uploading) {
+          this.stopUpload();
+          this.edit({ pictureId: id });
+        }
+      },
+      (error: unknown) => {
+        if (this.#uploading === uploading) {
+          this.stopUpload();
+          const code = error instanceof RequestError ? error.failure?.code : undefined;
+          this.#set({
+            upload:
+              code === "ANNOUNCEMENTS_PICTURE_TOO_LARGE"
+                ? "too-large"
+                : code === "ANNOUNCEMENTS_PICTURE_UNUSABLE"
+                  ? "unusable"
+                  : "failed",
+          });
+        }
+      },
+    );
+    this.#uploading = uploading;
+    this.#set({ upload: "running" });
+  }
+
+  /** Forgets a picture that is still on its way, and what was wrong with the last one. */
+  stopUpload(): void {
+    this.#uploading = undefined;
+    this.#set({ upload: "none" });
+  }
+
+  /** Like {@link flush}, after waiting for a picture that is on its way. */
+  async finish(): Promise<boolean> {
+    // What was typed does not wait for it.
+    await this.flush();
+    while (this.#uploading !== undefined) {
+      await this.#uploading;
+    }
+    return this.flush();
+  }
+
   /**
-   * Does something with the announcement as it stands, once everything typed is stored. Until it is
+   * Does something with the announcement as it stands, once everything put in is stored. Until it is
    * answered nothing is saved, so the two never get in each other's way: what is typed meanwhile is
    * saved on top of the answer, or waits for a choice when someone else's words came in between.
    */
   async act(
     action: (now: Announcement) => Promise<Announcement | null | undefined>,
   ): Promise<Outcome> {
-    const stored = await this.flush();
-    const { latest } = this.#state;
-    if (!stored || latest === null || this.#gone) {
+    const uploading = this.#uploading !== undefined;
+    const stored = await this.finish();
+    const { latest, upload } = this.#state;
+    // Nobody means to publish it without the picture they just chose.
+    const missing = uploading && upload !== "none";
+    if (!stored || missing || latest === null || this.#gone) {
       return "waiting";
     }
     const acting = this.#perform(action, latest).finally(() => {

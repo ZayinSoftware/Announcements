@@ -29,6 +29,21 @@ export interface Announcement {
   /** The unpublished work on it. Null for someone who may not write: they are never told there is
    * any. */
   readonly work: AnnouncementWork | null;
+  /** The pictures in any of the words above. */
+  readonly pictures: readonly Picture[];
+}
+
+/** A picture, and where a browser finds it for the next few minutes. The addresses are Ekklesia's: they
+ * open without signing in, and stop working. */
+export interface Picture {
+  readonly id: string;
+  /** Large enough to fill a screen. */
+  readonly screenUrl: string;
+  /** Large enough for the list. */
+  readonly thumbnailUrl: string;
+  /** How many seconds from now the addresses work. Not a moment, because the clock of the computer in
+   * front of someone may be wrong. */
+  readonly validFor: number;
 }
 
 export interface AnnouncementWork {
@@ -78,4 +93,6 @@ export type AnnouncementErrorCode =
   | "ANNOUNCEMENTS_INVALID_REQUEST"
   | "ANNOUNCEMENTS_NOT_FOUND"
   | "ANNOUNCEMENTS_CHANGED"
-  | "ANNOUNCEMENTS_NOT_READY";
+  | "ANNOUNCEMENTS_NOT_READY"
+  | "ANNOUNCEMENTS_PICTURE_TOO_LARGE"
+  | "ANNOUNCEMENTS_PICTURE_UNUSABLE";

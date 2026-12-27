@@ -93,6 +93,7 @@ describe("writing", () => {
     expect((await list()).announcements).toEqual([
       {
         id,
+        pictures: [],
         published: null,
         status: "draft",
         takenDownAt: null,
@@ -175,7 +176,14 @@ describe("publishing", () => {
   it("shows an announcement to everyone who may read", async () => {
     const { id } = await published();
     expect((await list("reader")).announcements).toEqual([
-      { id, published: content(), status: "current", takenDownAt: null, work: null },
+      {
+        id,
+        pictures: [],
+        published: content(),
+        status: "current",
+        takenDownAt: null,
+        work: null,
+      },
     ]);
   });
 

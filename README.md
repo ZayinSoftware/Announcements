@@ -16,14 +16,14 @@ module package.
 
 ## Status
 
-The Dashboard page is here: write an announcement with a live preview, choose its days, publish it, change
-it, take it down and put it back. Work is saved as it is typed, and there are three permissions (read,
-write, publish). Pictures, and showing announcements on screens through
-[Signage](https://github.com/ZayinSoftware/Signage), come next: until then, no screen shows one.
+The Dashboard page is here: write an announcement with a live preview, add a picture, choose its days,
+publish it, change it, take it down and put it back. Work is saved as it is typed, and there are three
+permissions (read, write, publish). Showing announcements on screens through
+[Signage](https://github.com/ZayinSoftware/Signage) comes next: until then, no screen shows one.
 
 - `src/shared` holds what an announcement is and the rules for it, used by the server and the browser alike.
 - `src/schema` and `drizzle` hold its tables and their migrations.
-- `src/server` holds the API and what each request may change.
+- `src/server` holds the API, what each request may change, and the pictures in storage.
 - `src/slide` draws an announcement the way a screen shows it.
 - `src/ui` holds the page in the Dashboard.
 - [`docs/architecture/decisions`](docs/architecture/decisions/README.md) says why it works this way.
@@ -44,7 +44,8 @@ pnpm verify      # all five, in that order
 pnpm package     # after a commit: the Module Package and its checksum, in build/module-package/
 ```
 
-CI runs exactly these, from a clean checkout, as two checks: `verify` and `package`.
+CI runs exactly these, from a clean checkout, as two checks: `verify` and `package`. The package is for
+Linux on x86-64 with glibc, and has to be built on it.
 
 ## Rules the host enforces
 
@@ -59,7 +60,8 @@ new module trips over. Ekklesia refuses a package whose files disagree about its
 - **An integration job.** The tests run the module's own SQL on PostgreSQL, over one connection and without
   Ekklesia around it. The page is tested in happy-dom, which draws nothing. They say nothing about how it
   looks, an installation, or two people saving at the same moment. Signage's `ci/integration.sh` is the worked example.
-- **A release workflow.** Signage's `Release Signage` workflow is the worked example.
+- **A release workflow.** Signage's `Release Signage` workflow is the worked example. It also publishes the
+  source of the picture library's native code, which this module needs too.
 
 ## License
 

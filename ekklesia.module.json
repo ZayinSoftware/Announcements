@@ -33,6 +33,15 @@
       "protection": "internal"
     }
   ],
+  "storage": {
+    "buckets": [
+      {
+        "id": "pictures",
+        "description": "Pictures in announcements.",
+        "protection": "internal"
+      }
+    ]
+  },
   "configuration": [
     {
       "key": "timezone",

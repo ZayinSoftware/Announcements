@@ -10,6 +10,7 @@ function published(showFrom: string | null, showUntil: string | null, takenDownA
   const content = { ...EMPTY_CONTENT, showFrom, showUntil, title: "Winter coat drive" };
   return {
     id: "7d3f9c1e-0000-4000-8000-000000000001",
+    pictures: [],
     published: content,
     status: publishedStatus(content, takenDownAt !== undefined, church.today),
     takenDownAt: takenDownAt ?? null,
@@ -42,6 +43,7 @@ describe("when an announcement shows", () => {
       whenText(
         {
           id: "7d3f9c1e-0000-4000-8000-000000000001",
+          pictures: [],
           published: null,
           status: "draft",
           takenDownAt: null,

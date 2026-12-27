@@ -1,6 +1,6 @@
 import type { ModuleSchemaMetadataDefinition } from "@ekklesia/module-database";
 import { moduleDrizzleSchemaMetadata } from "@ekklesia/module-database/drizzle";
-import { items, revisions } from "./tables.js";
+import { items, pictures, revisions } from "./tables.js";
 
 // The schema entrypoint Ekklesia loads: plain ownership and foreign-key metadata, and nothing else.
 //
@@ -8,6 +8,7 @@ import { items, revisions } from "./tables.js";
 // through a package this module does not depend on directly, and fails (TS2883).
 const metadata: ModuleSchemaMetadataDefinition = moduleDrizzleSchemaMetadata("announcements", {
   items,
+  pictures,
   revisions,
 });
 

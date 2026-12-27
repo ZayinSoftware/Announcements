@@ -11,7 +11,8 @@ export class Drafts {
   #open: Draft | undefined;
   #unsaved: readonly Draft[] = [];
 
-  /** `onStored` hears when work that was left behind is stored after all. */
+  /** `onStored` hears when work that was left behind is stored after all: once there is a connection
+   * again, or once its picture is there. */
   constructor(onStored: () => void) {
     this.#onStored = onStored;
   }
@@ -44,8 +45,12 @@ export class Drafts {
     if (this.#open === draft) {
       this.#open = undefined;
     }
-    if (await draft.flush()) {
+    const uploading = draft.state().upload === "running";
+    if (await draft.finish()) {
       this.#release(draft);
+      if (uploading) {
+        this.#onStored();
+      }
     } else if (!this.#unsaved.includes(draft)) {
       this.#setUnsaved([...this.#unsaved, draft]);
       const stop = draft.subscribe(() => {
