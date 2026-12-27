@@ -118,6 +118,18 @@ describe("with Signage", () => {
     // Asking counts, also when there is nothing to show yet.
     expect(await signage.next()).toBeNull();
     expect((await list()).screens).toBe("used");
+    // It also knows after a restart.
+    signage = createTestSignage();
+    send = await start();
+    expect((await list()).screens).toBe("used");
+  });
+
+  it("says that nothing shows announcements once Signage is gone, also after it was used", async () => {
+    await published("Winter retreat");
+    expect(await turns(1)).toEqual(["Winter retreat"]);
+    // Signage was disabled or removed, and Ekklesia restarted.
+    send = await startModule(database.executor);
+    expect((await list()).screens).toBe("none");
   });
 
   it("has nothing for a rotation it does not offer", async () => {
