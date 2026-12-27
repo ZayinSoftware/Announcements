@@ -6,6 +6,8 @@
   },
   "include": [
     "src/module-styles.d.ts",
+    "src/contributions/**/*.tsx",
+    "src/contributions/**/*.ts",
     "src/shared/**/*.ts",
     "src/slide/**/*.tsx",
     "src/slide/**/*.ts",

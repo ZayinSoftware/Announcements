@@ -67,6 +67,9 @@ export interface AnnouncementList {
   /** Whether the time zone in Settings is one this module knows. When it is not, `timeZone` is the
    * default it uses instead. */
   readonly timeZoneKnown: boolean;
+  /** `none` while there is no Signage to show them. With one, whether a timeline has ever asked for
+   * announcements. */
+  readonly screens: "used" | "unused" | "none";
   /** Current ones, in the order screens show them, then scheduled ones, soonest first, then drafts,
    * last edited first. */
   readonly announcements: readonly Announcement[];

@@ -1,0 +1,10 @@
+/* A screen is not always as wide as the slide in the Dashboard. The slide takes all of it. */
+.announcements-screen {
+  inset: 0;
+  position: absolute;
+}
+
+.announcements-screen .announcements-slide {
+  aspect-ratio: auto;
+  height: 100%;
+}

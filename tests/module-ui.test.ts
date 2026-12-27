@@ -3,7 +3,6 @@
 /// <reference lib="dom.iterable" />
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
-import { buildModuleUi } from "@ekklesia/module-ui-build";
 import {
   type ModuleUiHostContext,
   type ModuleUiNavigation,
@@ -11,21 +10,22 @@ import {
   parseModuleUiExport,
 } from "@ekklesia/module-ui-sdk";
 import sharp from "sharp";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
 import type { AnnouncementList } from "../src/shared/announcement.js";
 import { EMPTY_CONTENT, PICTURE_LIMITS } from "../src/shared/content.js";
 import { createLocalNavigation } from "../src/ui/location.js";
 import { createTestDatabase, type TestDatabase } from "./support/database.js";
 import { type Role, readManifest, type Send, startModule } from "./support/module.js";
+import { createTestSignage } from "./support/signage.js";
 
 /**
  * The compiled page, mounted the way the Dashboard mounts it, talking to this module's own server
- * code and a real PostgreSQL. The artifact is built from source here, so these tests can never pass on
- * stale output.
+ * code and a real PostgreSQL. The artifact is built from source for every run (support/artifacts.ts), so
+ * these tests can never pass on stale output.
  *
  * The DOM is happy-dom's: nothing here says how the page looks, or that a browser behaves.
  */
-let artifact: string;
+const artifact = inject("pageArtifact");
 let mount: ReturnType<typeof parseModuleUiExport>["mount"];
 let database: TestDatabase;
 let send: Send;
@@ -42,9 +42,6 @@ beforeAll(async () => {
   database = await createTestDatabase();
   send = await startModule(database.executor);
   const manifest = await readManifest();
-  const { artifacts } = await buildModuleUi({ moduleDirectory: `${import.meta.dirname}/..` });
-  expect(artifacts.map(({ kind }) => kind)).toEqual(["ui"]);
-  artifact = artifacts[0]?.outputFile ?? "";
   const namespace = (await import(pathToFileURL(artifact).href)) as unknown;
   mount = parseModuleUiExport(namespace, { id: manifest.id, version: manifest.version }).mount;
 });
@@ -593,6 +590,37 @@ describe("a picture", () => {
     await until(() => page.picture("screen"));
     expect(page.text()).not.toContain("That didn't upload");
     expect(page.field("title").value).toBe("Baptism Sunday");
+  });
+});
+
+describe("until a screen shows announcements", () => {
+  const signage = createTestSignage();
+
+  afterAll(async () => {
+    send = await startModule(database.executor);
+    await database.sql("truncate announcements_turns");
+  });
+
+  it.each([
+    ["Screens need the Signage module.", undefined],
+    ["Add them to a timeline in Signage.", signage.provided],
+  ])("says so where there is something to show: %s", async (what, provided) => {
+    send = await startModule(database.executor, {}, undefined, provided);
+    await given("A draft", { published: false });
+    const before = await open("reader");
+    await until(() => before.text().includes("No announcements yet"));
+    expect(before.text()).not.toContain("No screen shows");
+    await given("Winter retreat", { published: true });
+    const page = await open("reader");
+    await until(() => page.text().includes(`No screen shows announcements yet. ${what}`));
+  });
+
+  it("and no longer after that", async () => {
+    await given("Winter retreat", { published: true });
+    await signage.next();
+    const page = await open("reader");
+    await until(() => page.text().includes("Winter retreat"));
+    expect(page.text()).not.toContain("No screen shows");
   });
 });
 

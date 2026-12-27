@@ -6,6 +6,7 @@ import {
   createModuleAuthorizationRecorder,
   type ModuleConfiguration,
   type ModuleRouteDefinitionInput,
+  type ModuleRuntimeContext,
   type ModuleStorage,
   parseModuleManifest,
 } from "@ekklesia/module-sdk";
@@ -81,6 +82,8 @@ export async function startModule(
   database: ModuleDatabaseExecutor,
   settings: Readonly<Record<string, string>> = {},
   storage: ModuleStorage = createTestStorage(["pictures"]),
+  /** What other modules provide, by capability. */
+  provided: Readonly<Record<string, unknown>> = {},
 ): Promise<Send> {
   const [manifest, routes] = await Promise.all([readManifest(), registeredRoutes()]);
   const includes = new Map(
@@ -101,6 +104,9 @@ export async function startModule(
     }
     return held;
   };
+
+  await moduleRuntime.stop?.(runtimeContext(database, settings, storage, provided));
+  await moduleRuntime.start?.(runtimeContext(database, settings, storage, provided));
 
   return async (role, method, address, body) => {
     const url = new URL(address, "http://module.invalid");
@@ -139,6 +145,28 @@ export async function startModule(
       },
     );
     return { body: (await response.json()) as never, status: response.status };
+  };
+}
+
+/** What the module's `start` and `stop` are given. */
+function runtimeContext(
+  database: ModuleDatabaseExecutor,
+  settings: Readonly<Record<string, string>>,
+  storage: ModuleStorage,
+  provided: Readonly<Record<string, unknown>>,
+): ModuleRuntimeContext {
+  return {
+    capabilities: {
+      resolve: (id) =>
+        id in provided
+          ? { id, implementation: provided[id], moduleId: "signage", version: "1.0.0" }
+          : undefined,
+    },
+    config: configuration(settings),
+    moduleId: moduleRuntime.id,
+    realtime: { publish: () => undefined },
+    services: { database },
+    storage,
   };
 }
 

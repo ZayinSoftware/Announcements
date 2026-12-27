@@ -18,13 +18,17 @@ module package.
 
 The Dashboard page is here: write an announcement with a live preview, add a picture, choose its days,
 publish it, change it, take it down and put it back. Work is saved as it is typed, and there are three
-permissions (read, write, publish). Showing announcements on screens through
-[Signage](https://github.com/ZayinSoftware/Signage) comes next: until then, no screen shows one.
+permissions (read, write, publish).
+
+Where [Signage](https://github.com/ZayinSoftware/Signage) is installed, it can show the current
+announcements on screens: their words and the QR code of their link. Their pictures come next.
 
 - `src/shared` holds what an announcement is and the rules for it, used by the server and the browser alike.
 - `src/schema` and `drizzle` hold its tables and their migrations.
 - `src/server` holds the API, what each request may change, and the pictures in storage.
-- `src/slide` draws an announcement the way a screen shows it.
+- `src/server/signage.ts` answers Signage when it asks what is next on a screen.
+- `src/slide` draws an announcement the way a screen shows it, and `src/contributions/signage-slide` is that
+  drawing as Signage puts it on a screen, with its fonts.
 - `src/ui` holds the page in the Dashboard.
 - [`docs/architecture/decisions`](docs/architecture/decisions/README.md) says why it works this way.
 

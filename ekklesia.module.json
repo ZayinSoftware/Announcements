@@ -8,9 +8,26 @@
     "platform": ">=0.2.12 <0.3.0",
     "moduleSdk": ">=0.2.12 <0.3.0"
   },
+  "dependencies": {
+    "capabilities": {
+      "optional": {
+        "signage.content-providers": "^1.0.0",
+        "signage.slide-renderer": "^1.0.0"
+      }
+    }
+  },
   "database": {
     "abi": 1
   },
+  "contributions": [
+    {
+      "id": "announcements.signage-slide",
+      "version": "1.0.0",
+      "capability": "signage.slide-renderer",
+      "capabilityRange": "^1.0.0",
+      "artifact": "./dist/contributions/signage-slide/index.js"
+    }
+  ],
   "permissions": [
     {
       "id": "announcements.read",

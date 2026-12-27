@@ -90,7 +90,8 @@ check(packageJson.type === "module", "the package is ESM");
 check(packageJson.ekklesia?.layer === "module", "the package carries the module layer marker");
 
 const { server, schema, migrations, ui, display } = manifest.entrypoints;
-for (const entrypoint of [server, schema, ui, display?.artifact].filter(Boolean)) {
+const contributed = manifest.contributions.map((contribution) => contribution.artifact);
+for (const entrypoint of [server, schema, ui, display?.artifact, ...contributed].filter(Boolean)) {
   check(await exists(entrypoint), `the built package has ${entrypoint}`);
 }
 
