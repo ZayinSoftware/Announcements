@@ -136,7 +136,8 @@ export function registerRoutes(
     const rotation = createRotation(call.context.services.database, timeZone);
     return {
       ...(await call.announcements.list(call.viewer)),
-      screens: (await rotation.everUsed()) ? "used" : screens.connected ? "unused" : "none",
+      // Without a Signage nothing shows them, whatever it showed before.
+      screens: !screens.connected ? "none" : (await rotation.everUsed()) ? "used" : "unused",
       timeZone,
       timeZoneKnown,
       today: call.viewer.today,
