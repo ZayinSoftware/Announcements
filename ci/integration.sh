@@ -68,8 +68,8 @@ EKKLESIA_SMOKE_PLATFORM_VERSION="$version" \
   EKKLESIA_SMOKE_MODULE_PROBE_PATH="/api/v1/modules/$module_id/$probe_route" \
   bash scripts/smoke-deploy.sh 2>&1 | tee "$log"
 
-written="$(grep -c '^ok   announcements: WRITTEN ' "$log")" || true
-kept="$(grep -c '^ok   announcements: KEPT ' "$log")" || true
+written="$(grep -c '^ok   announcements: WRITTEN,' "$log")" || true
+kept="$(grep -c '^ok   announcements: KEPT,' "$log")" || true
 [[ "$written" == 1 && "$kept" == "$expected_kept" ]] ||
   fail "the announcement was written $written times and found again $kept times, not once and $expected_kept times."
 echo "integration: $module_id installs, runs, and keeps its announcements and their pictures in Ekklesia $version."
