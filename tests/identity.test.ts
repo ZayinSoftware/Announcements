@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { moduleTablePrefix } from "@ekklesia/module-database";
 import { parseModuleManifest, parseModuleMigrationPolicy } from "@ekklesia/module-sdk";
 import { describe, expect, it } from "vitest";
@@ -115,6 +115,21 @@ describe("releasing", () => {
     const tool = "build/release-tool/scripts/module-release";
     expect(ci).toContain(`cmp ${tool}/release.yml .github/workflows/release.yml`);
     expect(ci).toContain(`cmp ${tool}/fetch-platform.sh ci/fetch-platform.sh`);
+  });
+
+  it("lets only the release workflow name the environment that holds the release App's key", async () => {
+    const directory = new URL("../.github/workflows/", import.meta.url);
+    const naming: string[] = [];
+    for (const file of await readdir(directory)) {
+      if ((await readFile(new URL(file, directory), "utf8")).includes("release-app")) {
+        naming.push(file);
+      }
+    }
+    expect(naming).toEqual(["release.yml"]);
+    // The same check, where a pull request cannot pass without it.
+    expect(await readText(".github/workflows/ci.yml")).toContain(
+      `test "$(grep -rl 'release-[a]pp' .github/workflows)" = .github/workflows/release.yml`,
+    );
   });
 
   it("names who may release, and gives what decides a release a code owner", async () => {
