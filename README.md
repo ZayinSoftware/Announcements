@@ -1,7 +1,7 @@
 # Announcements
 
 > [!WARNING]
-> **Announcements is a pre-release module for Ekklesia, under active development.** It has no release yet. Do not install it for real use.
+> **Announcements is a pre-release module for Ekklesia, under active development.** It is not ready for general use, and things may change between [releases](https://github.com/ZayinSoftware/Announcements/releases).
 >
 > **Security issues:** please report them privately; see [SECURITY.md](SECURITY.md). Do not open public issues for vulnerabilities.
 
@@ -80,11 +80,11 @@ new module trips over. Ekklesia refuses a package whose files disagree about its
 
 ## Releasing
 
-Nothing has been released yet. **Actions → Release module → Run workflow** makes a whole release, started
-by someone listed in `.github/release-maintainers.txt`: it writes the version, runs `pnpm verify`, builds
-the package once, installs it into Ekklesia, adds the source of the picture library's native code, and
-publishes it with everything an installer checks. **Dry run** rehearses that and publishes nothing.
-Ekklesia's
+**Actions → Release module → Run workflow** makes a whole release, started by someone listed in
+`.github/release-maintainers.txt`: it writes the version, runs `pnpm verify`, builds the package once,
+installs it into Ekklesia, and adds the source of the picture library's native code. Then it asks the
+maintainer once, and publishes the release with everything an installer checks. **Dry run** rehearses all
+of it up to that question, and publishes nothing. Ekklesia's
 [guide to releasing a module](https://github.com/ZayinSoftware/Ekklesia/blob/main/docs/module-development/releasing.md)
 says what each step does, which settings this repository needs first, and what to do when a run fails.
 
