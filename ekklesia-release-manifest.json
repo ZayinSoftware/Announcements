@@ -1,0 +1,154 @@
+{
+  "assets": [
+    {
+      "name": "announcements-0.1.0-linux-x64-glibc.tar.gz",
+      "sha256": "5fca015d9df3b1da8190c4623d774b5dd88f754fd9b016c8b2eef383dbcfab54",
+      "size": 9302645
+    },
+    {
+      "name": "announcements-0.1.0-linux-x64-glibc.tar.gz.sha256",
+      "sha256": "fb2ac697d9bd8bbbc6404e030d932f9f52952a10382c82c1f51c276818c90354",
+      "size": 109
+    },
+    {
+      "name": "announcements-0.1.0-linux-x64-glibc-corresponding-source.tar.gz",
+      "sha256": "9e0cdb9b8e6aa759f8edc1495d0e88c6aefa061e75e90db9379a3766bce240f5",
+      "size": 207243352
+    },
+    {
+      "name": "announcements-0.1.0-linux-x64-glibc-corresponding-source.tar.gz.sha256",
+      "sha256": "99e137f95356ce77d242ffe76930def206c4828ca6fd309faca074b8774011ed",
+      "size": 130
+    },
+    {
+      "name": "announcements-0.1.0-linux-x64-glibc.redistribution.json",
+      "sha256": "fbb94c50aae69b0d474a5f75cb0c52814864ea3e5518b8a3c63ea7fd348aba34",
+      "size": 1885
+    },
+    {
+      "name": "announcements-0.1.0-linux-x64-glibc.source-notice.txt",
+      "sha256": "481f7ff1132207e88d20a026932ad3a05d685e9daf2ef777202f322ef5ad1cc5",
+      "size": 633
+    }
+  ],
+  "base": "4d43ac0aa7a8db6a8684ceaecd2f037664cc9c13",
+  "branch": "release/v0.1.0",
+  "commit": "e816e84c3ce980399fde99f4b9fe0b90b84651c2",
+  "main": {
+    "ci": {
+      "checkedCommit": "4d43ac0aa7a8db6a8684ceaecd2f037664cc9c13",
+      "checks": [
+        {
+          "checkRunId": 163102376333,
+          "conclusion": "success",
+          "event": "push",
+          "headSha": "4d43ac0aa7a8db6a8684ceaecd2f037664cc9c13",
+          "name": "integration",
+          "workflowRunId": 52701534658
+        },
+        {
+          "checkRunId": 163102188685,
+          "conclusion": "success",
+          "event": "push",
+          "headSha": "4d43ac0aa7a8db6a8684ceaecd2f037664cc9c13",
+          "name": "package",
+          "workflowRunId": 52701534658
+        },
+        {
+          "checkRunId": 163101868083,
+          "conclusion": "success",
+          "event": "push",
+          "headSha": "4d43ac0aa7a8db6a8684ceaecd2f037664cc9c13",
+          "name": "verify",
+          "workflowRunId": 52701534658
+        }
+      ],
+      "commit": "4d43ac0aa7a8db6a8684ceaecd2f037664cc9c13",
+      "kind": "push"
+    },
+    "rules": [
+      {
+        "ruleset_id": 30585736,
+        "ruleset_source": "ZayinSoftware/Announcements",
+        "ruleset_source_type": "Repository",
+        "type": "deletion"
+      },
+      {
+        "ruleset_id": 30585736,
+        "ruleset_source": "ZayinSoftware/Announcements",
+        "ruleset_source_type": "Repository",
+        "type": "non_fast_forward"
+      },
+      {
+        "parameters": {
+          "allowed_merge_methods": [
+            "merge",
+            "squash",
+            "rebase"
+          ],
+          "dismiss_stale_reviews_on_push": true,
+          "dismissal_restriction": {
+            "allowed_actors": [],
+            "enabled": false
+          },
+          "require_code_owner_review": true,
+          "require_extra_approval_for_unattributed_changes": true,
+          "require_last_push_approval": true,
+          "required_approving_review_count": 1,
+          "required_review_thread_resolution": false,
+          "required_reviewers": []
+        },
+        "ruleset_id": 30585736,
+        "ruleset_source": "ZayinSoftware/Announcements",
+        "ruleset_source_type": "Repository",
+        "type": "pull_request"
+      },
+      {
+        "parameters": {
+          "do_not_enforce_on_create": false,
+          "required_status_checks": [
+            {
+              "context": "verify",
+              "integration_id": 15368
+            },
+            {
+              "context": "package",
+              "integration_id": 15368
+            },
+            {
+              "context": "integration",
+              "integration_id": 15368
+            }
+          ],
+          "strict_required_status_checks_policy": false
+        },
+        "ruleset_id": 30585736,
+        "ruleset_source": "ZayinSoftware/Announcements",
+        "ruleset_source_type": "Repository",
+        "type": "required_status_checks"
+      },
+      {
+        "parameters": {
+          "check_response_timeout_minutes": 90,
+          "grouping_strategy": "ALLGREEN",
+          "max_entries_to_build": 2,
+          "max_entries_to_merge": 1,
+          "merge_method": "MERGE",
+          "min_entries_to_merge": 1,
+          "min_entries_to_merge_wait_minutes": 5
+        },
+        "ruleset_id": 30585736,
+        "ruleset_source": "ZayinSoftware/Announcements",
+        "ruleset_source_type": "Repository",
+        "type": "merge_queue"
+      }
+    ]
+  },
+  "packages": [],
+  "prerelease": true,
+  "releaseManifest": 1,
+  "repository": "ZayinSoftware/Announcements",
+  "tag": "v0.1.0",
+  "version": "0.1.0",
+  "workflowRun": "52773576478"
+}
